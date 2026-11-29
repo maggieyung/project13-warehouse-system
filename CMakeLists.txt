@@ -15,6 +15,7 @@ add_library(warehouse_core
     src/OrderCommand.cpp
     src/inventory.cpp
     src/product.cpp
+    src/ProductCatalog.cpp
 )
 
 
