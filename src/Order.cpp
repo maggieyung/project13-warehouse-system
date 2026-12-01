@@ -2,6 +2,43 @@
 
 #include <utility>
 
+std::string toString(OrderStatus status)
+{
+    switch (status) {
+    case OrderStatus::Pending:
+        return "pending";
+    case OrderStatus::Fulfilled:
+        return "fulfilled";
+    case OrderStatus::Shipped:
+        return "shipped";
+    case OrderStatus::Delivered:
+        return "delivered";
+    case OrderStatus::Cancelled:
+        return "cancelled";
+    }
+    return "unknown";
+}
+
+bool canTransition(OrderStatus from, OrderStatus to)
+{
+    struct Transition {
+        OrderStatus from;
+        OrderStatus to;
+    };
+    static const Transition kAllowed[] = {
+        {OrderStatus::Pending, OrderStatus::Fulfilled},
+        {OrderStatus::Pending, OrderStatus::Cancelled},
+        {OrderStatus::Fulfilled, OrderStatus::Shipped},
+        {OrderStatus::Shipped, OrderStatus::Delivered},
+    };
+    for (const Transition& transition : kAllowed) {
+        if (transition.from == from && transition.to == to) {
+            return true;
+        }
+    }
+    return false;
+}
+
 Order::Order(int id, std::string customerId, std::vector<OrderLine> lines)
     : id_(id), customerId_(std::move(customerId)), lines_(std::move(lines))
 {
@@ -27,14 +64,18 @@ OrderStatus Order::status() const
     return status_;
 }
 
-bool Order::markFulfilled()
+bool Order::transitionTo(OrderStatus next)
 {
-    if (status_ == OrderStatus::Fulfilled) {
+    if (!canTransition(status_, next)) {
         return false;
     }
-
-    status_ = OrderStatus::Fulfilled;
+    status_ = next;
     return true;
+}
+
+bool Order::markFulfilled()
+{
+    return transitionTo(OrderStatus::Fulfilled);
 }
 
 std::vector<OrderLine> mergeDuplicateLines(const std::vector<OrderLine>& lines)

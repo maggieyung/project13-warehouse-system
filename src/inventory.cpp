@@ -40,3 +40,18 @@ bool Inventory::reserveStock(const std::string& sku, int amount)
     it->second -= amount;
     return true;
 }
+
+bool Inventory::releaseStock(const std::string& sku, int amount)
+{
+    if (sku.empty() || amount <= 0) {
+        return false;
+    }
+
+    auto it = quantities_.find(sku);
+    if (it == quantities_.end()) {
+        return false;
+    }
+
+    it->second += amount;
+    return true;
+}

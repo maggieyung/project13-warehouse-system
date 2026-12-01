@@ -14,8 +14,8 @@ struct ParsedOrder {
 // Parses "order <customerId> <SKU>:<qty> ...". Returns false and sets `error` on bad input.
 bool parseOrderCommand(const std::string& input, ParsedOrder& out, std::string& error);
 
-// Parses one console line, runs it against the book and stock, and returns the message to show.
-// Handles "order ..." and "fulfill <orderId>" lines.
+// Runs one console line against the book and stock using every registered command
+// (see Commands.h) and returns the message to show.
 std::string runOrderCommand(OrderBook& book, OrderBook::StockMap& stock, const std::string& input);
 
 #endif
