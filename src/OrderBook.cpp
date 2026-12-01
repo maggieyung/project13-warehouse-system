@@ -88,16 +88,68 @@ const Order* OrderBook::findOrder(int id) const
     return nullptr;
 }
 
-FulfillmentResult OrderBook::fulfillOrder(int id)
+Order* OrderBook::findMutableOrder(int id)
 {
     for (const std::unique_ptr<Order>& order : orders_) {
         if (order->id() == id) {
-            return order->markFulfilled() ? FulfillmentResult::Fulfilled
-                                          : FulfillmentResult::AlreadyFulfilled;
+            return order.get();
         }
     }
+    return nullptr;
+}
 
-    return FulfillmentResult::OrderNotFound;
+std::vector<const Order*> OrderBook::allOrders() const
+{
+    // Ids are handed out in increasing order, so storage order is already oldest first.
+    std::vector<const Order*> all;
+    all.reserve(orders_.size());
+    for (const std::unique_ptr<Order>& order : orders_) {
+        all.push_back(order.get());
+    }
+    return all;
+}
+
+StatusChangeResult OrderBook::changeStatus(int id, OrderStatus next)
+{
+    Order* order = findMutableOrder(id);
+    if (order == nullptr) {
+        return StatusChangeResult::OrderNotFound;
+    }
+    return order->transitionTo(next) ? StatusChangeResult::Ok
+                                     : StatusChangeResult::InvalidTransition;
+}
+
+StatusChangeResult OrderBook::fulfillOrder(int id)
+{
+    return changeStatus(id, OrderStatus::Fulfilled);
+}
+
+StatusChangeResult OrderBook::shipOrder(int id)
+{
+    return changeStatus(id, OrderStatus::Shipped);
+}
+
+StatusChangeResult OrderBook::deliverOrder(int id)
+{
+    return changeStatus(id, OrderStatus::Delivered);
+}
+
+StatusChangeResult OrderBook::cancelOrder(int id, StockMap& stock)
+{
+    Order* order = findMutableOrder(id);
+    if (order == nullptr) {
+        return StatusChangeResult::OrderNotFound;
+    }
+    if (!canTransition(order->status(), OrderStatus::Cancelled)) {
+        return StatusChangeResult::InvalidTransition;
+    }
+
+    // Lines were merged and reserved against existing SKUs at creation, so each release succeeds.
+    for (const OrderLine& line : order->lines()) {
+        stock.releaseStock(line.sku, line.quantity);
+    }
+    order->transitionTo(OrderStatus::Cancelled);
+    return StatusChangeResult::Ok;
 }
 
 std::size_t OrderBook::size() const

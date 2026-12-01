@@ -13,6 +13,9 @@ add_library(warehouse_core
     src/Order.cpp
     src/OrderBook.cpp
     src/OrderCommand.cpp
+    src/CommandRegistry.cpp
+    src/commands/OrderCommands.cpp
+    src/commands/registerCommands.cpp
     src/inventory.cpp
     src/product.cpp
 )
@@ -49,6 +52,8 @@ include(GoogleTest)
 add_executable(warehouse_tests
     test/order_book_test.cpp
     test/order_command_test.cpp
+    test/order_lifecycle_test.cpp
+    test/command_registry_test.cpp
     test/inventory_test.cpp
     test/product_test.cpp
 )

@@ -10,7 +10,13 @@ Develop a system that manages products, available inventory, customer orders, an
 
 ## Current scope
 
-A C++17 console app. The first working feature (the Milestone 3 vertical slice) is **creating a warehouse order**: an employee types an order, the system checks stock, reserves it, and prints the result. If any line is short, the whole order is rejected and no stock changes. See [docs/milestone3/vertical-slice.md](docs/milestone3/vertical-slice.md).
+A C++17 console app for warehouse staff. Working features:
+
+- **Create orders** (Milestone 3 vertical slice): the system checks stock, reserves it, and prints the result. If any line is short or a SKU is unknown, the whole order is rejected and no stock changes. See [docs/milestone3/vertical-slice.md](docs/milestone3/vertical-slice.md).
+- **Track order status** (#1): every order moves through `pending → fulfilled → shipped → delivered`, and `status <orderId>` shows where it is. Steps cannot be skipped or undone.
+- **Cancel orders** (#9): a pending order can be cancelled, which gives its reserved stock back. Fulfilled, shipped, and delivered orders cannot be cancelled.
+- **Inventory** with add, reserve, and release (`include/inventory.h`), used by orders.
+- **Product creation** as a separate demo (`product_demo`).
 
 ## Prerequisites
 
@@ -30,7 +36,17 @@ cmake -S . -B build && cmake --build build
 ./build/warehouse
 ```
 
-Command format: `order <customerId> <SKU>:<qty> [<SKU>:<qty> ...]`, or `quit` to exit.
+Commands:
+
+| Command | What it does |
+| --- | --- |
+| `order <customerId> <SKU>:<qty> [<SKU>:<qty> ...]` | Create an order and reserve its stock |
+| `fulfill <orderId>` | Pending → fulfilled |
+| `ship <orderId>` | Fulfilled → shipped |
+| `deliver <orderId>` | Shipped → delivered |
+| `cancel <orderId>` | Pending → cancelled, and give the reserved stock back |
+| `status <orderId>` | Show the order's customer, status, and lines |
+| `quit` | Exit |
 
 Example session (sample stock is `SKU-100` x10 and `SKU-200` x5):
 
@@ -96,11 +112,14 @@ Tests use GoogleTest (v1.14.0, fetched by CMake) and live in `test/`. Product te
 ## Current scope and known gaps
 
 - In-memory only: orders and stock are lost when the app exits (no persistence yet).
-- Stock is hard-coded sample data in `src/main.cpp`; the `Inventory` class (`include/inventory.h`) is not implemented or wired in yet, so it is not part of the build.
-- A Product class and separate product creation demo are implemented.
-  Product creation is not yet connected to the order application.
-- No Customer class yet.
-- Order status, cancelling, shipping, and reports are not implemented yet.
+- Stock is hard-coded sample data in `src/main.cpp` (SKU-100 x10, SKU-200 x5). There is no console command yet to view, receive, or remove stock (#5).
+- Inventory only tracks the available quantity. Reserved stock is subtracted when an order is created and is not tracked separately.
+- A Product class and separate product creation demo are implemented. Products are not yet connected to inventory or orders, so any SKU in stock can be ordered (#16).
+- No Customer class: a customer id is any word (#15, not planned yet).
+- No reports yet (#13). `OrderBook::allOrders()` is available for building them.
+- Orders cannot be edited after they are created (#12).
+- Fulfilling, shipping, and delivering do not change stock; stock leaves inventory when the order is created.
+- The browser demo (`demo/index.html`) only knows `order` and `fulfill`; it does not have `ship`, `deliver`, `cancel`, or `status` yet.
 
 ## Project layout
 
@@ -110,16 +129,21 @@ Warehouse-system/
 ├── .github/workflows/ci.yml     CI: configure, build, test
 ├── docs/milestone3/             vertical slice description
 ├── include/
-│   ├── Order.h                  OrderLine, Order, mergeDuplicateLines
-│   ├── OrderBook.h              createOrder, findShortages, OrderResult
-│   ├── OrderCommand.h           console command parsing and running
-│   └── inventory.h              Inventory (in progress, not built yet)
+│   ├── Order.h                  OrderLine, Order, OrderStatus and its transition table
+│   ├── OrderBook.h              create, fulfill, ship, deliver, cancel, allOrders
+│   ├── OrderCommand.h           order parsing; runOrderCommand helper
+│   ├── CommandRegistry.h        command dispatcher: name → handler
+│   ├── Commands.h               registerAllCommands and each feature's register function
+│   └── inventory.h              Inventory: add, reserve, release stock
 ├── src/
-│   ├── Order.cpp / OrderBook.cpp / OrderCommand.cpp
-│   ├── inventory.cpp            Inventory (in progress, not built yet)
+│   ├── Order.cpp / OrderBook.cpp / OrderCommand.cpp / CommandRegistry.cpp
+│   ├── commands/                one file of console commands per feature
+│   ├── inventory.cpp            Inventory
 │   └── main.cpp                 console loop
 └── test/
     ├── order_book_test.cpp      domain rules
     ├── order_command_test.cpp   vertical slice (parse → create → message)
-    └── inventory_test.cpp       Inventory (in progress, not built yet)
+    ├── order_lifecycle_test.cpp statuses, cancel, ship, deliver, status
+    ├── command_registry_test.cpp command dispatcher
+    └── inventory_test.cpp       Inventory
 ```

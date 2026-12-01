@@ -9,10 +9,21 @@ struct OrderLine {
     int quantity;
 };
 
+// Allowed changes (see canTransition):
+//   Pending -> Fulfilled -> Shipped -> Delivered
+//   Pending -> Cancelled
 enum class OrderStatus {
     Pending,
-    Fulfilled
+    Fulfilled,
+    Shipped,
+    Delivered,
+    Cancelled
 };
+
+std::string toString(OrderStatus status);
+
+// True when an order in status `from` may move to status `to`.
+bool canTransition(OrderStatus from, OrderStatus to);
 
 class Order {
 public:
@@ -22,6 +33,9 @@ public:
     const std::string& customerId() const;
     const std::vector<OrderLine>& lines() const;
     OrderStatus status() const;
+
+    // Moves to `next` if the transition table allows it. Returns false and changes nothing otherwise.
+    bool transitionTo(OrderStatus next);
     bool markFulfilled();
 
 private:
