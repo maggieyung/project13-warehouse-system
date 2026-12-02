@@ -7,7 +7,8 @@ public:
     bool contains(const std::string& sku) const;
     bool addStock(const std::string& sku, int amount);
     bool reserveStock(const std::string& sku, int amount);
-
+    bool removeStock(const std::string& sku, int amount);
+    
 private:
     std::unordered_map<std::string, int> quantities_;
 };

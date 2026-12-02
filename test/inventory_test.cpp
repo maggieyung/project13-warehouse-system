@@ -69,3 +69,40 @@ TEST(InventoryTest, UnknownProductHasZeroStock)
 
     EXPECT_EQ(inventory.quantity("UNKNOWN"), 0);
 }
+
+TEST(InventoryTest, RemovesStockSuccessfully)
+{
+    Inventory inventory;
+
+    inventory.addStock("KEYBOARD001", 20);
+
+    EXPECT_TRUE(inventory.removeStock("KEYBOARD001", 3));
+    EXPECT_EQ(inventory.quantity("KEYBOARD001"), 17);
+}
+
+TEST(InventoryTest, RejectsRemovingTooMuchStock)
+{
+    Inventory inventory;
+
+    inventory.addStock("KEYBOARD001", 10);
+
+    EXPECT_FALSE(inventory.removeStock("KEYBOARD001", 15));
+    EXPECT_EQ(inventory.quantity("KEYBOARD001"), 10);
+}
+
+TEST(InventoryTest, RejectsNegativeRemoval)
+{
+    Inventory inventory;
+    inventory.addStock("KEYBOARD001", 10);
+
+    EXPECT_FALSE(inventory.removeStock("KEYBOARD001", -5));
+    EXPECT_EQ(inventory.quantity("KEYBOARD001"), 10);
+}
+
+TEST(InventoryTest, RejectsUnknownProductRemoval)
+{
+    Inventory inventory;
+
+    EXPECT_FALSE(inventory.removeStock("UNKNOWN", 5));
+    EXPECT_EQ(inventory.quantity("UNKNOWN"), 0);
+}
