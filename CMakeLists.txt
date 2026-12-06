@@ -16,6 +16,7 @@ add_library(warehouse_core
     src/inventory.cpp
     src/product.cpp
     src/ProductCatalog.cpp
+    src/ProductCommand.cpp
 )
 
 
@@ -52,6 +53,7 @@ add_executable(warehouse_tests
     test/order_command_test.cpp
     test/inventory_test.cpp
     test/product_test.cpp
+    test/product_command_test.cpp
 )
 target_link_libraries(warehouse_tests PRIVATE warehouse_core GTest::gtest_main)
 gtest_discover_tests(warehouse_tests)
