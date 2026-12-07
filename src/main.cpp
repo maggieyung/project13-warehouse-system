@@ -5,12 +5,14 @@
 #include "OrderCommand.h"
 #include "ProductCatalog.h"
 #include "ProductCommand.h"
+#include "ReportService.h"
 
 int main()
 {
     OrderBook book;
     OrderBook::StockMap stock;
     ProductCatalog catalog;
+    ReportService reports;
 
     // Add sample products.
     catalog.addProduct(
@@ -37,6 +39,12 @@ int main()
     std::cout << "order <customerId> <SKU>:<qty>\n";
     std::cout << "fulfill <orderId>\n";
     std::cout << "quit\n\n";
+
+    std::cout << "report orders\n";
+    std::cout << "report summary\n";
+    std::cout << "report pending\n";
+    std::cout << "report inventory\n";
+    std::cout << "report lowstock\n";
 
     std::string line;
 
@@ -133,6 +141,51 @@ int main()
                 std::cout << runOrderCommand(
                     book, stock, line
                 ) << "\n";
+            }
+        }
+
+        else if (command == "report") {
+            std::string reportType;
+
+            commandInput >> reportType;
+
+            if (reportType == "orders") {
+                reports.showOrders(
+                    book, std::cout
+                );
+            }
+
+            else if (reportType == "summary") {
+                reports.showOrderSummary(
+                    book, std::cout
+                );
+            }
+
+            else if (reportType == "pending") {
+                reports.showPendingOrders(
+                    book, std::cout
+                );
+            }
+
+            else if (reportType == "inventory") {
+                reports.showInventory(
+                    catalog, stock, std::cout
+                );
+            }
+
+            else if (reportType == "lowstock") {
+                reports.showLowStock(
+                    catalog, stock, std::cout
+                );
+            }
+
+            else {
+                std::cout << "Available reports:\n";
+                std::cout << "report orders\n";
+                std::cout << "report summary\n";
+                std::cout << "report pending\n";
+                std::cout << "report inventory\n";
+                std::cout << "report lowstock\n";
             }
         }
 
