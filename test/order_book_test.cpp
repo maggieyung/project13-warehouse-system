@@ -155,7 +155,7 @@ TEST(OrderBookTest, PendingOrderCanBeFulfilledOnce)
     ASSERT_NE(order, nullptr);
     EXPECT_EQ(order->status(), OrderStatus::Pending);
 
-    EXPECT_EQ(book.fulfillOrder(newId), FulfillmentResult::Fulfilled);
+    EXPECT_EQ(book.fulfillOrder(newId), StatusChangeResult::Ok);
     EXPECT_EQ(order->status(), OrderStatus::Fulfilled);
 }
 
@@ -166,14 +166,14 @@ TEST(OrderBookTest, FulfilledOrderCannotBeFulfilledTwice)
     int newId = 0;
 
     ASSERT_EQ(book.createOrder("C1", {{"SKU-100", 2}}, stock, newId), OrderResult::Ok);
-    EXPECT_EQ(book.fulfillOrder(newId), FulfillmentResult::Fulfilled);
-    EXPECT_EQ(book.fulfillOrder(newId), FulfillmentResult::AlreadyFulfilled);
+    EXPECT_EQ(book.fulfillOrder(newId), StatusChangeResult::Ok);
+    EXPECT_EQ(book.fulfillOrder(newId), StatusChangeResult::InvalidTransition);
 }
 
 TEST(OrderBookTest, UnknownOrderCannotBeFulfilled)
 {
     OrderBook book;
-    EXPECT_EQ(book.fulfillOrder(99), FulfillmentResult::OrderNotFound);
+    EXPECT_EQ(book.fulfillOrder(99), StatusChangeResult::OrderNotFound);
 }
 
 TEST(OrderTest, MergeDuplicateLinesKeepsFirstSeenOrder)

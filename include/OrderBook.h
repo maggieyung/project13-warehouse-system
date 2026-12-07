@@ -18,10 +18,11 @@ enum class OrderResult {
     InsufficientStock
 };
 
-enum class FulfillmentResult {
-    Fulfilled,
+// Result of fulfilling, shipping, delivering, or cancelling an order.
+enum class StatusChangeResult {
+    Ok,
     OrderNotFound,
-    AlreadyFulfilled
+    InvalidTransition  // the order's current status does not allow this change
 };
 
 std::string toString(OrderResult result);
@@ -46,10 +47,25 @@ public:
     std::vector<const Order*> getAllOrders() const;
 
     const Order* findOrder(int id) const;
-    FulfillmentResult fulfillOrder(int id);
+
+    // Every order, oldest (lowest id) first. For reports.
+    std::vector<const Order*> allOrders() const;
+
+    // Pending -> Fulfilled -> Shipped -> Delivered.
+    StatusChangeResult fulfillOrder(int id);
+    StatusChangeResult shipOrder(int id);
+    StatusChangeResult deliverOrder(int id);
+
+    // Pending -> Cancelled. Gives every reserved line back to `stock`.
+    // Fulfilled, shipped, or delivered orders cannot be cancelled, and then stock is unchanged.
+    StatusChangeResult cancelOrder(int id, StockMap& stock);
+
     std::size_t size() const;
 
 private:
+    Order* findMutableOrder(int id);
+    StatusChangeResult changeStatus(int id, OrderStatus next);
+
     std::vector<std::unique_ptr<Order>> orders_;
     int nextId_ = 1;
 };

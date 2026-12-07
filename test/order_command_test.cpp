@@ -111,7 +111,7 @@ TEST(OrderCommandTest, OtherInputIsUnknownCommand)
     OrderBook book;
     OrderBook::StockMap stock = sampleStock();
 
-    EXPECT_TRUE(contains(runOrderCommand(book, stock, "ship 1"), "Unknown command"));
+    EXPECT_TRUE(contains(runOrderCommand(book, stock, "teleport 1"), "Unknown command"));
     EXPECT_TRUE(contains(runOrderCommand(book, stock, ""), "Unknown command"));
 }
 

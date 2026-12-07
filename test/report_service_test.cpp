@@ -115,7 +115,7 @@ TEST(ReportServiceTest, CountsFulfilledOrders) {
 
     ASSERT_EQ(
         book.fulfillOrder(orderId),
-        FulfillmentResult::Fulfilled
+        StatusChangeResult::Ok
     );
 
     std::ostringstream output;
@@ -163,7 +163,7 @@ TEST(ReportServiceTest, ExcludesFulfilledOrdersFromPending) {
 
     ASSERT_EQ(
         book.fulfillOrder(firstId),
-        FulfillmentResult::Fulfilled
+        StatusChangeResult::Ok
     );
 
     std::ostringstream output;

@@ -106,3 +106,26 @@ TEST(InventoryTest, RejectsUnknownProductRemoval)
     EXPECT_FALSE(inventory.removeStock("UNKNOWN", 5));
     EXPECT_EQ(inventory.quantity("UNKNOWN"), 0);
 }
+
+TEST(InventoryTest, ReleaseGivesReservedStockBack)
+{
+    Inventory inventory;
+    inventory.addStock("KEYBOARD001", 10);
+    inventory.reserveStock("KEYBOARD001", 4);
+
+    EXPECT_TRUE(inventory.releaseStock("KEYBOARD001", 4));
+    EXPECT_EQ(inventory.quantity("KEYBOARD001"), 10);
+}
+
+TEST(InventoryTest, ReleaseRejectsUnknownSkuAndBadAmounts)
+{
+    Inventory inventory;
+    inventory.addStock("KEYBOARD001", 10);
+
+    EXPECT_FALSE(inventory.releaseStock("UNKNOWN", 1));
+    EXPECT_FALSE(inventory.contains("UNKNOWN"));
+    EXPECT_FALSE(inventory.releaseStock("KEYBOARD001", 0));
+    EXPECT_FALSE(inventory.releaseStock("KEYBOARD001", -3));
+    EXPECT_FALSE(inventory.releaseStock("", 1));
+    EXPECT_EQ(inventory.quantity("KEYBOARD001"), 10);
+}
