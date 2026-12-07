@@ -12,6 +12,8 @@ Develop a system that manages products, available inventory, customer orders, an
 
 A C++17 console app. The first working feature (the Milestone 3 vertical slice) is **creating a warehouse order**: an employee types an order, the system checks stock, reserves it, and prints the result. If any line is short, the whole order is rejected and no stock changes. See [docs/milestone3/vertical-slice.md](docs/milestone3/vertical-slice.md).
 
+The application also supports product management, adding inventory, order fulfillment, and operational reports.
+
 ## Prerequisites
 
 - A C++17 compiler (g++ or clang++)
@@ -43,6 +45,35 @@ Rejected: insufficient stock for SKU-200. No stock was reserved.
 Error: 'SKU-100:x' needs a whole-number quantity greater than 0
 > quit
 ```
+## Product management
+
+Users can create, view, search, edit, and deactivate products. Each product contains a unique SKU, name, description, unit price, storage location, reorder threshold, and active status.
+
+Commands:
+
+- `product add` — Create a new product.
+- `product list` — Display all products.
+- `product find <SKU>` — Find a product by SKU.
+- `product search <name>` — Search for products by name.
+- `product edit <SKU>` — Edit product information.
+- `product deactivate <SKU>` — Deactivate a product.
+- `stock <SKU> <quantity>` — Add inventory to an active product.
+
+Duplicate SKUs and invalid product information are rejected. Deactivated products remain in the catalog but cannot be included in new orders through the console. Product name searches are case-sensitive.
+
+## Operational reports
+
+Users can view reports to monitor orders, fulfillment status, and available inventory.
+
+Commands:
+
+- `report orders` — Display all orders and their statuses.
+- `report summary` — Display the total number of orders and counts by status.
+- `report pending` — Display orders awaiting fulfillment.
+- `report inventory` — Display available inventory for each product.
+- `report lowstock` — Display active products at or below their reorder thresholds.
+
+Reports retrieve information from existing product, inventory, and order records without modifying them.
 
 ## Run the warehouse demo
 
@@ -78,8 +109,7 @@ If either field is empty, the demo displays:
 Error: SKU and name are required.
 ```
 
-The product exists only during the current run. Whitespace-only
-fields are currently accepted.
+The product exists only during the current run.
 
 ## Run the tests
 
@@ -87,7 +117,23 @@ fields are currently accepted.
 ctest --test-dir build --output-on-failure
 ```
 
-Tests use GoogleTest (v1.14.0, fetched by CMake) and live in `test/`. Product tests cover valid product creation, an empty SKU, and an empty name.
+Tests use GoogleTest (v1.14.0, fetched by CMake) and live in `test/`.
+
+Product tests cover product creation, validation, editing, deactivation, duplicate SKU prevention, searching, and console commands.
+
+Report tests cover order reports, order status counts, pending orders, available inventory, and low-stock detection.
+
+To run only the product tests:
+
+```sh
+ctest --test-dir build -R Product --output-on-failure
+```
+
+To run only the report tests:
+
+```sh
+ctest --test-dir build -R ReportService --output-on-failure
+```
 
 ## CI
 
@@ -104,6 +150,8 @@ Tests use GoogleTest (v1.14.0, fetched by CMake) and live in `test/`. Product te
 
 ## Project layout
 
+## Project layout
+
 ```
 Warehouse-system/
 ├── CMakeLists.txt               build for the app, core library, and tests
@@ -111,15 +159,29 @@ Warehouse-system/
 ├── docs/milestone3/             vertical slice description
 ├── include/
 │   ├── Order.h                  OrderLine, Order, mergeDuplicateLines
-│   ├── OrderBook.h              createOrder, findShortages, OrderResult
-│   ├── OrderCommand.h           console command parsing and running
-│   └── inventory.h              Inventory (in progress, not built yet)
+│   ├── OrderBook.h              order creation and management
+│   ├── OrderCommand.h           order console commands
+│   ├── inventory.h              inventory management
+│   ├── product.h                Product class and validation
+│   ├── ProductCatalog.h         product catalog management
+│   ├── ProductCommand.h         product console commands
+│   └── ReportService.h          operational reports
 ├── src/
-│   ├── Order.cpp / OrderBook.cpp / OrderCommand.cpp
-│   ├── inventory.cpp            Inventory (in progress, not built yet)
+│   ├── Order.cpp
+│   ├── OrderBook.cpp
+│   ├── OrderCommand.cpp
+│   ├── inventory.cpp
+│   ├── product.cpp
+│   ├── ProductCatalog.cpp
+│   ├── ProductCommand.cpp
+│   ├── ReportService.cpp
 │   └── main.cpp                 console loop
 └── test/
-    ├── order_book_test.cpp      domain rules
-    ├── order_command_test.cpp   vertical slice (parse → create → message)
-    └── inventory_test.cpp       Inventory (in progress, not built yet)
+    ├── order_book_test.cpp
+    ├── order_command_test.cpp
+    ├── inventory_test.cpp
+    ├── product_test.cpp
+    ├── product_catalog_test.cpp
+    ├── product_command_test.cpp
+    └── report_service_test.cpp
 ```

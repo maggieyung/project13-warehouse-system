@@ -104,3 +104,15 @@ std::size_t OrderBook::size() const
 {
     return orders_.size();
 }
+
+std::vector<const Order*>
+OrderBook::getAllOrders() const
+{
+    std::vector<const Order*> results;
+
+    for (const std::unique_ptr<Order>& order : orders_) {
+        results.push_back(order.get());
+    }
+
+    return results;
+}

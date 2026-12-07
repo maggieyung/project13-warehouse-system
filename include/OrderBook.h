@@ -43,6 +43,8 @@ public:
     std::vector<std::string> findUnknownSkus(const std::vector<OrderLine>& lines,
                                              const StockMap& stock) const;
 
+    std::vector<const Order*> getAllOrders() const;
+
     const Order* findOrder(int id) const;
     FulfillmentResult fulfillOrder(int id);
     std::size_t size() const;
