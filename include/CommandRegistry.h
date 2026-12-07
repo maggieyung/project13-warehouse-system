@@ -2,16 +2,25 @@
 #define COMMANDREGISTRY_H
 
 #include <functional>
+#include <iostream>
 #include <string>
 #include <vector>
 #include "OrderBook.h"
+#include "ProductCatalog.h"
 #include "inventory.h"
 
 // Everything a console command may read or change.
-// New shared state (for example a ProductCatalog) is added here as a reference.
 struct AppContext {
     OrderBook& book;
     Inventory& stock;
+
+    // Optional. When set, `stock` and `order` only accept active catalog products,
+    // and the `product` and `report inventory|lowstock` commands can run.
+    ProductCatalog* catalog = nullptr;
+
+    // Where interactive commands (product add/edit) read answers and print prompts.
+    std::istream& in = std::cin;
+    std::ostream& out = std::cout;
 };
 
 // Handles one command. `args` are the words after the command name.

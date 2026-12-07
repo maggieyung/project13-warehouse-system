@@ -89,6 +89,18 @@ std::string runOrder(AppContext& ctx, const std::vector<std::string>& args)
         return "Error: " + error;
     }
 
+    if (ctx.catalog != nullptr) {
+        for (const OrderLine& line : parsed.lines) {
+            const Product* product = ctx.catalog->findProduct(line.sku);
+            if (product == nullptr) {
+                return "Error: Product " + line.sku + " does not exist.";
+            }
+            if (!product->isActive()) {
+                return "Error: Product " + line.sku + " is inactive.";
+            }
+        }
+    }
+
     int newId = 0;
     OrderResult result = ctx.book.createOrder(parsed.customerId, parsed.lines, ctx.stock, newId);
     switch (result) {

@@ -2,6 +2,9 @@
 
 void registerAllCommands(CommandRegistry& registry)
 {
+    registerProductCommands(registry);
+    registerInventoryCommands(registry);
     registerOrderCommands(registry);
-    // Add new features below, one line each, e.g. registerInventoryCommands(registry);
+    registerReportCommands(registry);
+    // Add new features below, one line each.
 }

@@ -15,9 +15,15 @@ add_library(warehouse_core
     src/OrderCommand.cpp
     src/CommandRegistry.cpp
     src/commands/OrderCommands.cpp
+    src/commands/InventoryCommands.cpp
+    src/commands/ProductCommands.cpp
+    src/commands/ReportCommands.cpp
     src/commands/registerCommands.cpp
     src/inventory.cpp
     src/product.cpp
+    src/ProductCatalog.cpp
+    src/ProductCommand.cpp
+    src/ReportService.cpp
 )
 
 
@@ -54,8 +60,11 @@ add_executable(warehouse_tests
     test/order_command_test.cpp
     test/order_lifecycle_test.cpp
     test/command_registry_test.cpp
+    test/catalog_commands_test.cpp
     test/inventory_test.cpp
     test/product_test.cpp
+    test/product_command_test.cpp
+    test/report_service_test.cpp
 )
 target_link_libraries(warehouse_tests PRIVATE warehouse_core GTest::gtest_main)
 gtest_discover_tests(warehouse_tests)

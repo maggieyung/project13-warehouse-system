@@ -44,6 +44,8 @@ public:
     std::vector<std::string> findUnknownSkus(const std::vector<OrderLine>& lines,
                                              const StockMap& stock) const;
 
+    std::vector<const Order*> getAllOrders() const;
+
     const Order* findOrder(int id) const;
 
     // Every order, oldest (lowest id) first. For reports.
