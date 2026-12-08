@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Warehouse · Order Fulfillment</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div>
+          <strong>Warehouse</strong>
+          <span>Order fulfillment</span>
+        </div>
+      </div>
+
+      <nav aria-label="Sections">
+        <a href="#overview" data-view="overview">Overview</a>
+        <a href="#orders" data-view="orders">Orders <span class="nav-count" id="nav-pending"></span></a>
+        <a href="#inventory" data-view="inventory">Inventory <span class="nav-count warn" id="nav-low"></span></a>
+        <a href="#products" data-view="products">Products</a>
+        <a href="#reports" data-view="reports">Reports</a>
+        <a href="#console" data-view="console">Console</a>
+      </nav>
+
+      <p class="storage" id="storage">Connecting…</p>
+    </aside>
+
+    <main>
+      <!-- Overview -->
+      <section class="view" id="view-overview" aria-labelledby="h-overview">
+        <header class="view-head">
+          <h1 id="h-overview">Overview</h1>
+          <button class="btn primary" data-goto="orders" data-focus="customer">New order</button>
+        </header>
+
+        <div class="kpis">
+          <div class="kpi"><span class="kpi-label">Awaiting fulfillment</span><span class="kpi-value" id="kpi-pending">–</span></div>
+          <div class="kpi"><span class="kpi-label">Ready to ship</span><span class="kpi-value" id="kpi-fulfilled">–</span></div>
+          <div class="kpi"><span class="kpi-label">Units available</span><span class="kpi-value" id="kpi-units">–</span></div>
+          <div class="kpi"><span class="kpi-label">Low on stock</span><span class="kpi-value" id="kpi-low">–</span></div>
+        </div>
+
+        <div class="overview-main">
+          <div class="panel shelf-panel">
+            <div class="panel-head">
+              <h2>Stock on the shelf</h2>
+              <span class="shelf-key"><i class="tape" aria-hidden="true"></i>Reorder point</span>
+            </div>
+            <ul class="shelf" id="shelf"></ul>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Orders by status</h2>
+              <span class="meta" id="status-total"></span>
+            </div>
+            <ul class="status-list" id="status-list"></ul>
+          </div>
+        </div>
+
+        <div class="split">
+          <div class="panel">
+            <h2>Next to fulfill</h2>
+            <div id="overview-pending"></div>
+          </div>
+          <div class="panel">
+            <h2>Reorder soon</h2>
+            <div id="overview-low"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Orders -->
+      <section class="view" id="view-orders" aria-labelledby="h-orders" hidden>
+        <header class="view-head">
+          <h1 id="h-orders">Orders</h1>
+        </header>
+
+        <form class="panel order-form" id="order-form" novalidate>
+          <h2>New order</h2>
+          <div class="field customer-field">
+            <label for="customer">Customer ID</label>
+            <input id="customer" name="customer" autocomplete="off" placeholder="C1042" required>
+          </div>
+          <div class="lines" id="order-lines"></div>
+          <div class="form-actions">
+            <button type="button" class="btn ghost" id="add-line">Add line</button>
+            <button type="submit" class="btn primary">Create order</button>
+          </div>
+          <p class="hint">Runs <code>order &lt;customerId&gt; &lt;SKU&gt;:&lt;qty&gt; …</code>. Stock is reserved when the order is created. If any line is short, nothing is reserved.</p>
+        </form>
+
+        <div class="panel">
+          <div class="table-tools">
+            <div class="chips" id="order-filters" role="group" aria-label="Filter by status"></div>
+            <input type="search" id="order-search" placeholder="Search customer or order #" aria-label="Search orders">
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th class="num">#</th><th>Customer</th><th>Lines</th><th>Status</th><th class="actions-col">Next step</th></tr></thead>
+              <tbody id="orders-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Inventory -->
+      <section class="view" id="view-inventory" aria-labelledby="h-inventory" hidden>
+        <header class="view-head">
+          <h1 id="h-inventory">Inventory</h1>
+          <label class="toggle"><input type="checkbox" id="inv-low-only"> Low stock only</label>
+        </header>
+        <div class="panel">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>SKU</th><th>Product</th><th>Location</th><th class="num">Available</th><th class="num">Reorder at</th><th>State</th><th class="actions-col">Adjust</th></tr></thead>
+              <tbody id="inventory-body"></tbody>
+            </table>
+          </div>
+          <p class="hint">Add runs <code>stock &lt;SKU&gt; &lt;qty&gt;</code>; Remove runs <code>remove &lt;SKU&gt; &lt;qty&gt;</code> (for damaged or discarded units). Orders reserve stock on their own.</p>
+        </div>
+      </section>
+
+      <!-- Products -->
+      <section class="view" id="view-products" aria-labelledby="h-products" hidden>
+        <header class="view-head">
+          <h1 id="h-products">Products</h1>
+          <div class="head-tools">
+            <label class="toggle"><input type="checkbox" id="show-inactive" checked> Show inactive</label>
+            <button class="btn primary" id="new-product">New product</button>
+          </div>
+        </header>
+        <div class="panel">
+          <div class="table-tools">
+            <input type="search" id="product-search" placeholder="Search name or SKU" aria-label="Search products">
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>SKU</th><th>Name</th><th>Location</th><th class="num">Price</th><th class="num">Reorder at</th><th>Status</th><th class="actions-col"></th></tr></thead>
+              <tbody id="products-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Reports -->
+      <section class="view" id="view-reports" aria-labelledby="h-reports" hidden>
+        <header class="view-head">
+          <h1 id="h-reports">Reports</h1>
+        </header>
+        <div class="panel">
+          <div class="chips" id="report-tabs" role="group" aria-label="Report">
+            <button class="chip" data-report="summary">Summary</button>
+            <button class="chip" data-report="orders">All orders</button>
+            <button class="chip" data-report="pending">Pending</button>
+            <button class="chip" data-report="inventory">Inventory</button>
+            <button class="chip" data-report="lowstock">Low stock</button>
+          </div>
+          <pre class="report" id="report-text" aria-live="polite">Pick a report.</pre>
+          <p class="hint">The same text as <code>report &lt;type&gt;</code> in the console app.</p>
+        </div>
+      </section>
+
+      <!-- Console -->
+      <section class="view" id="view-console" aria-labelledby="h-console" hidden>
+        <header class="view-head">
+          <h1 id="h-console">Console</h1>
+          <button class="btn ghost" id="console-clear">Clear</button>
+        </header>
+        <div class="terminal">
+          <div class="terminal-log" id="console-log" aria-live="polite"></div>
+          <form class="terminal-input" id="console-form">
+            <span aria-hidden="true">&gt;</span>
+            <input id="console-line" autocomplete="off" spellcheck="false" aria-label="Command" placeholder="status 1">
+          </form>
+        </div>
+        <p class="hint">Runs the same commands as <code>./build/warehouse</code>. Use ↑ and ↓ for earlier commands. <code>product add</code> and <code>product edit</code> ask questions one by one, so use the Products page for those.</p>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="product-dialog" aria-labelledby="product-dialog-title">
+    <form id="product-form" method="dialog" novalidate>
+      <h2 id="product-dialog-title">New product</h2>
+      <div class="grid2">
+        <div class="field"><label for="p-sku">SKU</label><input id="p-sku" required autocomplete="off" placeholder="SKU-300"></div>
+        <div class="field"><label for="p-name">Name</label><input id="p-name" required autocomplete="off"></div>
+        <div class="field full"><label for="p-description">Description</label><input id="p-description" autocomplete="off"></div>
+        <div class="field"><label for="p-price">Unit price</label><input id="p-price" type="number" min="0" step="0.01" value="0"></div>
+        <div class="field"><label for="p-location">Location</label><input id="p-location" autocomplete="off" placeholder="Aisle 3, Bin 12"></div>
+        <div class="field"><label for="p-threshold">Reorder at</label><input id="p-threshold" type="number" min="0" step="1" value="0"></div>
+      </div>
+      <p class="form-error" id="product-error" role="alert"></p>
+      <div class="form-actions">
+        <button type="button" class="btn ghost" id="product-cancel">Cancel</button>
+        <button type="submit" class="btn primary" id="product-save">Save product</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-body"></p>
+      <div class="form-actions">
+        <button value="cancel" class="btn ghost">Keep it</button>
+        <button value="ok" class="btn danger" id="confirm-ok"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,5 +1,7 @@
 #include "inventory.h"
 
+#include <algorithm>
+
 int Inventory::quantity(const std::string& sku) const
 {
     auto it = quantities_.find(sku);
@@ -69,4 +71,21 @@ bool Inventory::releaseStock(const std::string& sku, int amount)
 
     it->second += amount;
     return true;
+}
+
+bool Inventory::setQuantity(const std::string& sku, int quantity)
+{
+    if (sku.empty() || quantity < 0) {
+        return false;
+    }
+
+    quantities_[sku] = quantity;
+    return true;
+}
+
+std::vector<std::pair<std::string, int>> Inventory::entries() const
+{
+    std::vector<std::pair<std::string, int>> all(quantities_.begin(), quantities_.end());
+    std::sort(all.begin(), all.end());
+    return all;
 }
