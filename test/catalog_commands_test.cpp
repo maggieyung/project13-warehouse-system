@@ -95,3 +95,83 @@ TEST(CatalogCommandsNoCatalogTest, CommandsNeedingCatalogExplainWhy)
     EXPECT_EQ(registry.run(ctx, "report lowstock"), "Error: product catalog is not available.");
     EXPECT_TRUE(contains(registry.run(ctx, "report summary"), "Total orders: 0"));
 }
+
+TEST(InventoryCommandTest, RemovesStockSuccessfully)
+{
+    OrderBook book;
+    Inventory stock;
+    stock.addStock("SKU-100", 10);
+
+    AppContext ctx{book, stock};
+    CommandRegistry registry;
+    registerAllCommands(registry);
+
+    EXPECT_EQ(registry.run(ctx, "remove SKU-100 3"),
+              "Stock removed successfully.\nAvailable quantity: 7");
+
+    EXPECT_EQ(stock.quantity("SKU-100"), 7);
+}
+
+TEST(InventoryCommandTest, RejectsInsufficientStock)
+{
+    OrderBook book;
+    Inventory stock;
+    stock.addStock("SKU-100", 10);
+
+    AppContext ctx{book, stock};
+    CommandRegistry registry;
+    registerAllCommands(registry);
+
+    EXPECT_EQ(registry.run(ctx, "remove SKU-100 20"),
+              "Error: Unable to remove stock. Check available quantity.");
+
+    EXPECT_EQ(stock.quantity("SKU-100"), 10);
+}
+
+TEST(InventoryCommandTest, RejectsNegativeQuantity)
+{
+    OrderBook book;
+    Inventory stock;
+    stock.addStock("SKU-100", 10);
+
+    AppContext ctx{book, stock};
+    CommandRegistry registry;
+    registerAllCommands(registry);
+
+    EXPECT_EQ(registry.run(ctx, "remove SKU-100 -5"),
+              "Error: Use remove <SKU> <quantity>");
+
+    EXPECT_EQ(stock.quantity("SKU-100"), 10);
+}
+
+TEST(InventoryCommandTest, RejectsUnknownProduct)
+{
+    OrderBook book;
+    Inventory stock;
+    ProductCatalog catalog;
+
+    AppContext ctx{book, stock, &catalog};
+    CommandRegistry registry;
+    registerAllCommands(registry);
+
+    EXPECT_EQ(registry.run(ctx, "remove UNKNOWN 3"),
+              "Error: Product does not exist or is inactive.");
+
+    EXPECT_EQ(stock.quantity("UNKNOWN"), 0);
+}
+
+TEST_F(CatalogCommandsTest, RemoveExactlyAvailableStock)
+{
+    EXPECT_EQ(run("remove SKU-100 10"),
+              "Stock removed successfully.\nAvailable quantity: 0");
+
+    EXPECT_EQ(stock.quantity("SKU-100"), 0);
+}
+
+TEST_F(CatalogCommandsTest, RemoveRejectsZeroQuantity)
+{
+    EXPECT_EQ(run("remove SKU-100 0"),
+              "Error: Use remove <SKU> <quantity>");
+
+    EXPECT_EQ(stock.quantity("SKU-100"), 10);
+}
