@@ -12,10 +12,11 @@ Develop a system that manages products, available inventory, customer orders, an
 
 A C++17 warehouse system with a **web UI** and a **console app**, both saving to **PostgreSQL**. Working features:
 
-- **Create orders** (Milestone 3 vertical slice): the system checks stock, reserves it, and prints the result. If any line is short or a SKU is unknown, the whole order is rejected and no stock changes. See [docs/milestone3/vertical-slice.md](docs/milestone3/vertical-slice.md).
+- **Create orders** (Milestone 3 vertical slice): the system checks stock for every line and reserves all of it. If any line is short, the whole order is saved as **backordered**: the reply shows which SKUs are short and by how much, and nothing is reserved. An unknown SKU or a bad quantity rejects the order.
+- **Backorders** (#6): when stock comes in, `stock` lists the backorders that can now be filled, oldest first, and `confirm <orderId>` reserves one's stock and makes it pending.
 - **Track order status** (#1): every order moves through `pending → fulfilled → shipped → delivered`, and `status <orderId>` shows where it is. Steps cannot be skipped or undone.
-- **Cancel orders** (#9): a pending order can be cancelled, which gives its reserved stock back. Fulfilled, shipped, and delivered orders cannot be cancelled.
-- **Inventory** with add, reserve, release, and remove (`include/inventory.h`), used by orders.
+- **Cancel orders** (#9): a pending order can be cancelled, which gives its reserved stock back; a backordered one can be cancelled too. Fulfilled, shipped, and delivered orders cannot be cancelled.
+- **Inventory** tracks on hand and reserved per SKU (`include/inventory.h`); available = on hand − reserved. Shipping takes an order's units off on hand.
 - **Product management** (#16) and **operational reports** (#13); see the sections below.
 - **Product creation** as a separate demo (`product_demo`).
 - **PostgreSQL storage**: products, stock, and orders are saved as you go and are still there next time. The console app and the web UI can run at the same time on the same data.
@@ -80,9 +81,9 @@ cmake -S . -B build && cmake --build build
 
 | Page | What it does |
 | --- | --- |
-| **Overview** | Orders waiting, ready to ship, units in stock, low-stock count; orders by status; what to fulfill next and what to reorder. |
-| **Orders** | Create an order with one or more lines (shows what's available as you pick). Filter and search orders, and move each one to its next step: fulfill, ship, deliver, or cancel (which returns the stock). |
-| **Inventory** | Available stock per product against its reorder point. Add received stock or remove damaged units. |
+| **Overview** | Orders waiting, ready to ship, units in stock, low-stock count; orders by status; what to do next (backorders whose stock has come in, then pending orders) and what to reorder. |
+| **Orders** | Create an order with one or more lines (shows what's available as you pick); a short order is saved as backordered. Filter and search orders, and move each one to its next step: confirm, fulfill, ship, deliver, or cancel (which returns reserved stock). |
+| **Inventory** | On hand, reserved, and available stock per product against its reorder point. Add received stock or remove damaged units. |
 | **Products** | Create, edit, and deactivate products. |
 | **Reports** | The five operational reports, as the console prints them. |
 | **Console** | Type any console command, as in `./build/warehouse`. |
@@ -122,14 +123,17 @@ Commands:
 
 | Command | What it does |
 | --- | --- |
-| `order <customerId> <SKU>:<qty> [<SKU>:<qty> ...]` | Create an order and reserve its stock |
+| `order <customerId> <SKU>:<qty> [<SKU>:<qty> ...]` | Create an order and reserve its stock. If any line is short, the order is saved as **backordered**, the reply shows what's short and by how much, and nothing is reserved |
+| `confirm <orderId>` | Backordered → pending, reserving its stock, once all of it is available |
 | `fulfill <orderId>` | Pending → fulfilled |
-| `ship <orderId>` | Fulfilled → shipped |
+| `ship <orderId>` | Fulfilled → shipped: its units leave on-hand stock and their reservation ends |
 | `deliver <orderId>` | Shipped → delivered |
-| `cancel <orderId>` | Pending → cancelled, and give the reserved stock back |
+| `cancel <orderId>` | Pending → cancelled (gives the reserved stock back), or backordered → cancelled |
 | `status <orderId>` | Show the order's customer, status, and lines |
-| `stock <SKU> <quantity>` | Add inventory to an active product |
-| `remove <SKU> <quantity>` | Remove damaged or discarded inventory from an active product |
+| `stock <SKU> <quantity>` | Receive inventory for an active product. Lists backordered orders that can now be filled, oldest first |
+| `remove <SKU> <quantity>` | Remove damaged or discarded inventory from an active product (unreserved units only) |
+
+Stock is tracked per SKU as **on hand** and **reserved**; **available** = on hand − reserved, and never goes below 0. An order reserves stock when it's created (or confirmed, for a backorder), and shipping takes it off on hand.
 | `product ...` | Product management (see below) |
 | `report ...` | Operational reports (see below) |
 | `quit` | Exit |
@@ -141,8 +145,15 @@ Example session on a new database (sample stock is `SKU-100` x10 and `SKU-200` x
 ```
 > order C1 SKU-100:3
 Order 1 created for C1. Reserved: SKU-100 x3
-> order C2 SKU-200:99
-Rejected: insufficient stock for SKU-200. No stock was reserved.
+> order C2 SKU-200:8
+Order 2 created for C2 as backordered: SKU-200 short by 3 (need 8, available 5). No stock was reserved. Run confirm 2 once the stock is in.
+> stock SKU-200 3
+Stock added successfully.
+Available quantity: 8
+On hand: 8, reserved: 0
+Backordered orders that can now be filled (oldest first): #2. Run confirm <orderId> to reserve their stock.
+> confirm 2
+Order 2 confirmed and pending. Reserved: SKU-200 x8
 > order C3 SKU-100:x
 Error: 'SKU-100:x' needs a whole-number quantity greater than 0
 > quit
@@ -259,11 +270,11 @@ ctest --test-dir build -R ReportService --output-on-failure
 - Each command loads the whole warehouse from the database and writes back only what changed. That is fast for a class-sized warehouse (thousands of orders), not for millions.
 - The web UI has one shared password for everyone (needed whenever it listens beyond this computer, as on Render), not individual accounts.
 - The older standalone browser demo (`demo/index.html`) is separate from the web UI: it has its own JavaScript copy of the order logic and only knows `order` and `fulfill`. The web UI (`web/`) replaces it for real use.
-- Inventory only tracks the available quantity. Reserved stock is subtracted when an order is created and is not tracked separately.
+- When stock comes in, backorders that can now be filled are listed (oldest first), but someone still runs `confirm` for each; nothing is reserved automatically. Partial shipments are not supported: an order is reserved and shipped whole (#17).
+- A database made by an earlier version is migrated on start: its stock column becomes on hand, and open orders' units are added back as reserved, so available stock stays the same.
 - No Customer class: a customer id is any word (#15, not planned yet).
 - Reports only label `pending` and `fulfilled`; shipped, delivered, and cancelled orders show as "Other".
 - Orders cannot be edited after they are created (#12).
-- Fulfilling, shipping, and delivering do not change stock; stock leaves inventory when the order is created.
 
 ## Project layout
 

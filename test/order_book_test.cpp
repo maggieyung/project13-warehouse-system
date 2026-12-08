@@ -59,7 +59,8 @@ TEST(OrderBookTest, OrderingExactlyAvailableStockSucceeds)
     EXPECT_EQ(stock.quantity("SKU-200"), 0);
 }
 
-TEST(OrderBookTest, OneShortLineRejectsWholeOrderAndKeepsStock)
+// Requirement 7: one short line backorders the whole order and reserves nothing.
+TEST(OrderBookTest, OneShortLineBackordersWholeOrderAndReservesNothing)
 {
     OrderBook book;
     OrderBook::StockMap stock = sampleStock();
@@ -67,10 +68,13 @@ TEST(OrderBookTest, OneShortLineRejectsWholeOrderAndKeepsStock)
 
     OrderResult result = book.createOrder("C1", {{"SKU-100", 3}, {"SKU-200", 6}}, stock, newId);
 
-    EXPECT_EQ(result, OrderResult::InsufficientStock);
+    EXPECT_EQ(result, OrderResult::Backordered);
+    EXPECT_EQ(newId, 1);
+    ASSERT_EQ(book.size(), 1u);
+    EXPECT_EQ(book.findOrder(1)->status(), OrderStatus::Backordered);
     EXPECT_EQ(stock.quantity("SKU-100"), 10);
+    EXPECT_EQ(stock.reserved("SKU-100"), 0);
     EXPECT_EQ(stock.quantity("SKU-200"), 5);
-    EXPECT_EQ(book.size(), 0u);
 }
 
 TEST(OrderBookTest, RejectedOrderDoesNotUseAnId)
@@ -79,7 +83,7 @@ TEST(OrderBookTest, RejectedOrderDoesNotUseAnId)
     OrderBook::StockMap stock = sampleStock();
     int newId = 0;
 
-    book.createOrder("C1", {{"SKU-200", 99}}, stock, newId);
+    book.createOrder("C1", {{"SKU-999", 1}}, stock, newId);
     book.createOrder("C2", {{"SKU-200", 1}}, stock, newId);
 
     EXPECT_EQ(newId, 1);
@@ -120,7 +124,8 @@ TEST(OrderBookTest, DuplicateSkusAreCombinedBeforeStockCheck)
 
     // 6 + 6 = 12 is more than the 10 available, even though each line alone fits.
     EXPECT_EQ(book.createOrder("C1", {{"SKU-100", 6}, {"SKU-100", 6}}, stock, newId),
-              OrderResult::InsufficientStock);
+              OrderResult::Backordered);
+    EXPECT_EQ(book.findOrder(newId)->lines()[0].quantity, 12);
     EXPECT_EQ(stock.quantity("SKU-100"), 10);
     EXPECT_EQ(stock.quantity("SKU-200"), 5);
 

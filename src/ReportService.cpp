@@ -17,6 +17,9 @@ void displayReportOrder(
     else if (order.status() == OrderStatus::Fulfilled) {
         output << "Fulfilled\n";
     }
+    else if (order.status() == OrderStatus::Backordered) {
+        output << "Backordered\n";
+    }
     else {
         output << "Other\n";
     }
@@ -58,6 +61,7 @@ void ReportService::showOrderSummary(
 {
     int pending = 0;
     int fulfilled = 0;
+    int backordered = 0;
     int other = 0;
 
     std::vector<const Order*> orders =
@@ -71,6 +75,10 @@ void ReportService::showOrderSummary(
                  OrderStatus::Fulfilled) {
             fulfilled++;
         }
+        else if (order->status() ==
+                 OrderStatus::Backordered) {
+            backordered++;
+        }
         else {
             other++;
         }
@@ -80,6 +88,7 @@ void ReportService::showOrderSummary(
     output << "Total orders: " << orders.size() << "\n";
     output << "Pending orders: " << pending << "\n";
     output << "Fulfilled orders: " << fulfilled << "\n";
+    output << "Backordered orders: " << backordered << "\n";
     output << "Other orders: " << other << "\n";
 }
 
@@ -107,7 +116,7 @@ void ReportService::showPendingOrders(
     }
 }
 
-// Display available inventory for each product.
+// Display on-hand, reserved, and available stock for each product.
 void ReportService::showInventory(
     const ProductCatalog& catalog,
     const OrderBook::StockMap& stock,
@@ -125,12 +134,13 @@ void ReportService::showInventory(
 
     for (const Product& product : products) {
 
-        int quantity =
-            stock.quantity(product.getSku());
+        const std::string& sku = product.getSku();
 
-        output << product.getSku()
+        output << sku
                << " | " << product.getName()
-               << " | Available: " << quantity;
+               << " | On hand: " << stock.onHand(sku)
+               << " | Reserved: " << stock.reserved(sku)
+               << " | Available: " << stock.quantity(sku);
 
         if (product.isActive()) {
             output << " | Active\n";

@@ -12,12 +12,18 @@ struct OrderLine {
 // Allowed changes (see canTransition):
 //   Pending -> Fulfilled -> Shipped -> Delivered
 //   Pending -> Cancelled
+//   Backordered -> Pending      (once its stock is available; see OrderBook::confirmBackorder)
+//   Backordered -> Cancelled
+//
+// Pending and Fulfilled orders hold reserved stock. A Backordered order reserves nothing.
+// Shipping takes the reserved units off on-hand stock.
 enum class OrderStatus {
     Pending,
     Fulfilled,
     Shipped,
     Delivered,
-    Cancelled
+    Cancelled,
+    Backordered
 };
 
 std::string toString(OrderStatus status);
@@ -27,6 +33,9 @@ bool parseOrderStatus(const std::string& text, OrderStatus& status);
 
 // True when an order in status `from` may move to status `to`.
 bool canTransition(OrderStatus from, OrderStatus to);
+
+// True for the statuses whose order has stock reserved (Pending, Fulfilled).
+bool holdsReservation(OrderStatus status);
 
 class Order {
 public:

@@ -32,6 +32,7 @@
   --shipped: #276b6b;         --shipped-bg: #e5f1f0;
   --delivered: #2f6f45;       --delivered-bg: #e6f2ea;
   --cancelled: #6b6b70;       --cancelled-bg: #f0f0f1;
+  --backordered: #a3401f;     --backordered-bg: #fbede7;
   --positive: #16a34a;
   --danger: #c4322b;          --danger-bg: #fbeceb;
 
@@ -195,6 +196,7 @@ tr.flash td { animation: flash 1200ms var(--ease); }
 .pill.shipped   { color: var(--shipped);   background: var(--shipped-bg); }
 .pill.delivered { color: var(--delivered); background: var(--delivered-bg); }
 .pill.cancelled { color: var(--cancelled); background: var(--cancelled-bg); }
+.pill.backordered { color: var(--backordered); background: var(--backordered-bg); }
 .pill.low       { color: var(--tape-ink);  background: var(--tape-soft); }
 .pill.ok        { color: var(--delivered); background: var(--delivered-bg); }
 .pill.inactive  { color: var(--cancelled); background: var(--cancelled-bg); }
@@ -317,6 +319,7 @@ input[readonly] { background: var(--raised); color: var(--ink-2); }
   animation: rise 200ms var(--ease);
 }
 .toast.bad { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12), inset 3px 0 0 #e5484d; }
+.toast.warn { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12), inset 3px 0 0 var(--tape); }
 @keyframes rise { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
 
 @media (prefers-reduced-motion: reduce) {

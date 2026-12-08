@@ -37,7 +37,7 @@ static bool contains(const std::string& text, const std::string& part)
 
 TEST_F(CatalogCommandsTest, StockAddsToActiveProduct)
 {
-    EXPECT_EQ(run("stock SKU-100 5"), "Stock added successfully.\nAvailable quantity: 15");
+    EXPECT_EQ(run("stock SKU-100 5"), "Stock added successfully.\nAvailable quantity: 15\nOn hand: 15, reserved: 0");
     EXPECT_EQ(stock.quantity("SKU-100"), 15);
 }
 
@@ -107,7 +107,7 @@ TEST(InventoryCommandTest, RemovesStockSuccessfully)
     registerAllCommands(registry);
 
     EXPECT_EQ(registry.run(ctx, "remove SKU-100 3"),
-              "Stock removed successfully.\nAvailable quantity: 7");
+              "Stock removed successfully.\nAvailable quantity: 7\nOn hand: 7, reserved: 0");
 
     EXPECT_EQ(stock.quantity("SKU-100"), 7);
 }
@@ -163,7 +163,7 @@ TEST(InventoryCommandTest, RejectsUnknownProduct)
 TEST_F(CatalogCommandsTest, RemoveExactlyAvailableStock)
 {
     EXPECT_EQ(run("remove SKU-100 10"),
-              "Stock removed successfully.\nAvailable quantity: 0");
+              "Stock removed successfully.\nAvailable quantity: 0\nOn hand: 0, reserved: 0");
 
     EXPECT_EQ(stock.quantity("SKU-100"), 0);
 }

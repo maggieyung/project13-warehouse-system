@@ -4,8 +4,8 @@
 // command's own reply is what you see.
 "use strict";
 
-const STATUSES = ["pending", "fulfilled", "shipped", "delivered", "cancelled"];
-const ACTION_LABELS = { fulfill: "Fulfill", ship: "Ship", deliver: "Mark delivered", cancel: "Cancel" };
+const STATUSES = ["backordered", "pending", "fulfilled", "shipped", "delivered", "cancelled"];
+const ACTION_LABELS = { confirm: "Confirm", fulfill: "Fulfill", ship: "Ship", deliver: "Mark delivered", cancel: "Cancel" };
 const POLL_MS = 4000;
 
 const ui = {
@@ -70,7 +70,8 @@ async function api(method, path, body) {
 // Sends a change, shows its message, and returns the reply.
 async function act(method, path, body) {
   const result = await api(method, path, body);
-  if (result.message) toast(result.message, result.ok);
+  // A backordered order was created (ok), but someone has to act on it.
+  if (result.message) toast(result.message, result.orderStatus === "backordered" ? "warn" : result.ok);
   return result;
 }
 
@@ -101,10 +102,12 @@ function applyState(state) {
 
 // ---------------------------------------------------------------- toasts & confirm
 
-function toast(message, ok = true) {
-  const el = h("div", { class: "toast" + (ok ? "" : " bad"), role: ok ? "status" : "alert", text: message });
+// `tone`: true (worked), false (refused), or "warn" (worked, but needs attention).
+function toast(message, tone = true) {
+  const kind = tone === "warn" ? " warn" : tone ? "" : " bad";
+  const el = h("div", { class: "toast" + kind, role: tone === true ? "status" : "alert", text: message });
   $("toasts").append(el);
-  setTimeout(() => el.remove(), ok ? 4000 : 7000);
+  setTimeout(() => el.remove(), tone === true ? 4000 : 7000);
 }
 
 function confirmAction(title, body, okLabel) {
@@ -171,14 +174,20 @@ function renderOverview(d) {
       h("span", { class: "status-track", "aria-hidden": "true" },
         h("span", { style: `transform:scaleX(${total ? by[s] / total : 0})` })))));
 
-  const pending = d.orders.filter((o) => o.status === "pending").slice(0, 6);
-  $("overview-pending").replaceChildren(pending.length === 0
+  // Backorders whose stock has come in (oldest first) go ahead of the pending orders.
+  const fillable = new Set(d.summary.fillableBackorders);
+  const ready = d.orders.filter((o) => fillable.has(o.id))
+    .map((o) => [o, "confirm", "Confirm", `Backordered · stock is in · ${linesText(o.lines)}`]);
+  const pending = d.orders.filter((o) => o.status === "pending")
+    .map((o) => [o, "fulfill", "Fulfill", linesText(o.lines)]);
+  const next = [...ready, ...pending].slice(0, 6);
+  $("overview-pending").replaceChildren(next.length === 0
     ? h("p", { class: "muted", text: "Nothing waiting. New orders show up here." })
-    : h("ul", { class: "mini-list" }, pending.map((o) =>
+    : h("ul", { class: "mini-list" }, next.map(([o, action, label, meta]) =>
         h("li", {},
           h("div", {}, h("strong", { text: `#${o.id} ` }), o.customerId,
-            h("div", { class: "meta", text: linesText(o.lines) })),
-          h("button", { class: "btn small", onclick: () => orderAction(o, "fulfill"), text: "Fulfill" })))));
+            h("div", { class: "meta", text: meta })),
+          h("button", { class: "btn small", onclick: () => orderAction(o, action), text: label })))));
 
   const low = d.products.filter((p) => p.lowStock);
   $("overview-low").replaceChildren(low.length === 0
@@ -264,6 +273,8 @@ function renderInventory(d, changedSkus) {
       h("td", { class: "sku", text: p.sku }),
       h("td", { text: p.name }),
       h("td", { class: p.location ? "" : "muted", text: p.location || "—" }),
+      h("td", { class: "num", text: fmtInt(p.onHand) }),
+      h("td", { class: "num" + (p.reserved ? "" : " muted"), text: fmtInt(p.reserved) }),
       h("td", { class: "num", text: fmtInt(p.available) }),
       h("td", { class: "num", text: fmtInt(p.reorderThreshold) }),
       h("td", {}, h("span", { class: `pill ${state[0]}`, text: state[1] })),
@@ -274,14 +285,16 @@ function renderInventory(d, changedSkus) {
       h("td", { class: "sku", text: item.sku }),
       h("td", { class: "muted", text: "Not in catalog" }),
       h("td", { class: "muted", text: "—" }),
-      h("td", { class: "num", text: fmtInt(item.quantity) }),
+      h("td", { class: "num", text: fmtInt(item.onHand) }),
+      h("td", { class: "num", text: fmtInt(item.reserved) }),
+      h("td", { class: "num", text: fmtInt(item.available) }),
       h("td", { class: "num muted", text: "—" }),
       h("td", {}, h("span", { class: "pill untracked", text: "No product" })),
       h("td", { class: "actions-col muted", text: "—" })));
   }
 
   $("inventory-body").replaceChildren(...(rows.length === 0
-    ? [h("tr", {}, h("td", { class: "empty", colspan: 7, text: lowOnly ? "Nothing is low on stock." : "No products yet." }))]
+    ? [h("tr", {}, h("td", { class: "empty", colspan: 9, text: lowOnly ? "Nothing is low on stock." : "No products yet." }))]
     : rows));
 
   if (focused) document.querySelector(`#inventory-body input[data-sku="${CSS.escape(focused)}"]`)?.focus();
@@ -342,7 +355,10 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 async function orderAction(order, action) {
   if (action === "cancel") {
     const yes = await confirmAction(`Cancel order #${order.id}?`,
-      `${linesText(order.lines)} goes back into stock. This can't be undone.`, "Cancel order");
+      order.status === "backordered"
+        ? "It is backordered, so no stock is held for it. This can't be undone."
+        : `${linesText(order.lines)} goes back into available stock. This can't be undone.`,
+      "Cancel order");
     if (!yes) return;
   }
   await act("POST", `/api/orders/${order.id}/${action}`, {});

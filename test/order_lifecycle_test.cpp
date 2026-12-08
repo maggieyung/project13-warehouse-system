@@ -80,12 +80,19 @@ TEST(OrderLifecycleTest, FullLifecycleReachesDelivered)
     int id = placeOrder(book, stock);
 
     EXPECT_EQ(book.fulfillOrder(id), StatusChangeResult::Ok);
-    EXPECT_EQ(book.shipOrder(id), StatusChangeResult::Ok);
+    // Still reserved, still on hand.
+    EXPECT_EQ(stock.onHand("SKU-100"), 10);
+    EXPECT_EQ(stock.reserved("SKU-100"), 3);
+    EXPECT_EQ(book.shipOrder(id, stock), StatusChangeResult::Ok);
     EXPECT_EQ(book.deliverOrder(id), StatusChangeResult::Ok);
     EXPECT_EQ(book.findOrder(id)->status(), OrderStatus::Delivered);
-    // Shipping and delivering do not touch stock; it was taken when the order was created.
+    // Requirement 9: shipping takes the units off on hand and ends their reservation, so
+    // available stock does not change.
+    EXPECT_EQ(stock.onHand("SKU-100"), 7);
+    EXPECT_EQ(stock.reserved("SKU-100"), 0);
     EXPECT_EQ(stock.quantity("SKU-100"), 7);
-    EXPECT_EQ(stock.quantity("SKU-200"), 3);
+    EXPECT_EQ(stock.onHand("SKU-200"), 3);
+    EXPECT_EQ(stock.reserved("SKU-200"), 0);
 }
 
 TEST(OrderLifecycleTest, CannotShipBeforeFulfilling)
@@ -94,7 +101,7 @@ TEST(OrderLifecycleTest, CannotShipBeforeFulfilling)
     OrderBook::StockMap stock = sampleStock();
     int id = placeOrder(book, stock);
 
-    EXPECT_EQ(book.shipOrder(id), StatusChangeResult::InvalidTransition);
+    EXPECT_EQ(book.shipOrder(id, stock), StatusChangeResult::InvalidTransition);
     EXPECT_EQ(book.deliverOrder(id), StatusChangeResult::InvalidTransition);
     EXPECT_EQ(book.findOrder(id)->status(), OrderStatus::Pending);
 }
@@ -168,7 +175,7 @@ TEST(OrderLifecycleTest, UnknownOrderIsReported)
     OrderBook book;
     OrderBook::StockMap stock = sampleStock();
 
-    EXPECT_EQ(book.shipOrder(42), StatusChangeResult::OrderNotFound);
+    EXPECT_EQ(book.shipOrder(42, stock), StatusChangeResult::OrderNotFound);
     EXPECT_EQ(book.deliverOrder(42), StatusChangeResult::OrderNotFound);
     EXPECT_EQ(book.cancelOrder(42, stock), StatusChangeResult::OrderNotFound);
     EXPECT_EQ(stock.quantity("SKU-100"), 10);

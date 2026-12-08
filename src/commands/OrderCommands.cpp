@@ -18,6 +18,21 @@ std::string formatLines(const std::vector<OrderLine>& lines)
     return text;
 }
 
+// "SKU-200 short by 4 (need 6, available 2), SKU-300 short by 1 (need 1, available 0)"
+std::string formatShortages(const std::vector<Shortage>& shortages)
+{
+    std::string text;
+    for (const Shortage& shortage : shortages) {
+        if (!text.empty()) {
+            text += ", ";
+        }
+        text += shortage.sku + " short by " + std::to_string(shortage.missing()) + " (need " +
+                std::to_string(shortage.requested) + ", available " +
+                std::to_string(shortage.available) + ")";
+    }
+    return text;
+}
+
 std::string joinSkus(const std::vector<std::string>& skus)
 {
     std::string joined;
@@ -99,6 +114,14 @@ std::string runOrder(AppContext& ctx, const std::vector<std::string>& args)
                 return "Error: Product " + line.sku + " is inactive.";
             }
         }
+        // An active product that has never had stock has no inventory entry yet. Give it a
+        // zero one, so an order for it is backordered (demand is recorded) instead of
+        // rejected as an unknown SKU.
+        for (const OrderLine& line : parsed.lines) {
+            if (!ctx.stock.contains(line.sku)) {
+                ctx.stock.setLevels(line.sku, 0, 0);
+            }
+        }
     }
 
     int newId = 0;
@@ -107,10 +130,11 @@ std::string runOrder(AppContext& ctx, const std::vector<std::string>& args)
     case OrderResult::Ok:
         return "Order " + std::to_string(newId) + " created for " + parsed.customerId +
                ". Reserved: " + formatLines(ctx.book.findOrder(newId)->lines());
-    case OrderResult::InsufficientStock:
-        return "Rejected: insufficient stock for " +
-               joinSkus(ctx.book.findShortages(parsed.lines, ctx.stock)) +
-               ". No stock was reserved.";
+    case OrderResult::Backordered:
+        return "Order " + std::to_string(newId) + " created for " + parsed.customerId +
+               " as backordered: " + formatShortages(ctx.book.shortages(parsed.lines, ctx.stock)) +
+               ". No stock was reserved. Run confirm " + std::to_string(newId) +
+               " once the stock is in.";
     case OrderResult::UnknownSku:
         return "Rejected: unknown SKU " +
                joinSkus(ctx.book.findUnknownSkus(parsed.lines, ctx.stock)) +
@@ -127,12 +151,58 @@ std::string runCancel(AppContext& ctx, const std::vector<std::string>& args)
     if (!error.empty()) {
         return error;
     }
+    const Order* before = ctx.book.findOrder(id);
+    const bool wasBackordered = before != nullptr && before->status() == OrderStatus::Backordered;
     StatusChangeResult result = ctx.book.cancelOrder(id, ctx.stock);
     if (result == StatusChangeResult::Ok) {
+        if (wasBackordered) {
+            return "Order " + std::to_string(id) +
+                   " cancelled. It was backordered, so no stock was reserved.";
+        }
         return "Order " + std::to_string(id) + " cancelled. Released: " +
                formatLines(ctx.book.findOrder(id)->lines());
     }
     return describeFailure(ctx.book, id, result, OrderStatus::Cancelled);
+}
+
+std::string runShip(AppContext& ctx, const std::vector<std::string>& args)
+{
+    int id = 0;
+    std::string error = readOrderId("ship", args, id);
+    if (!error.empty()) {
+        return error;
+    }
+    StatusChangeResult result = ctx.book.shipOrder(id, ctx.stock);
+    if (result == StatusChangeResult::Ok) {
+        return "Order " + std::to_string(id) + " marked shipped.";
+    }
+    return describeFailure(ctx.book, id, result, OrderStatus::Shipped);
+}
+
+// confirm <orderId>: reserves a backordered order's stock once all of it is available.
+std::string runConfirm(AppContext& ctx, const std::vector<std::string>& args)
+{
+    int id = 0;
+    std::string error = readOrderId("confirm", args, id);
+    if (!error.empty()) {
+        return error;
+    }
+    const std::string name = "Order " + std::to_string(id);
+    StatusChangeResult result = ctx.book.confirmBackorder(id, ctx.stock);
+    const Order* order = ctx.book.findOrder(id);
+    switch (result) {
+    case StatusChangeResult::Ok:
+        return name + " confirmed and pending. Reserved: " + formatLines(order->lines());
+    case StatusChangeResult::InsufficientStock:
+        return name + " is still backordered: " +
+               formatShortages(ctx.book.shortages(order->lines(), ctx.stock)) +
+               ". No stock was reserved.";
+    case StatusChangeResult::InvalidTransition:
+        return name + " cannot be confirmed: it is " + toString(order->status()) +
+               ", not backordered.";
+    default:
+        return name + " was not found.";
+    }
 }
 
 std::string runStatus(AppContext& ctx, const std::vector<std::string>& args)
@@ -157,10 +227,10 @@ void registerOrderCommands(CommandRegistry& registry)
     registry.add("order", "order <customerId> <SKU>:<qty> [<SKU>:<qty> ...]", runOrder);
     registry.add("fulfill", "fulfill <orderId>",
                  statusCommand("fulfill", OrderStatus::Fulfilled, &OrderBook::fulfillOrder));
-    registry.add("ship", "ship <orderId>",
-                 statusCommand("ship", OrderStatus::Shipped, &OrderBook::shipOrder));
+    registry.add("ship", "ship <orderId>", runShip);
     registry.add("deliver", "deliver <orderId>",
                  statusCommand("deliver", OrderStatus::Delivered, &OrderBook::deliverOrder));
     registry.add("cancel", "cancel <orderId>", runCancel);
+    registry.add("confirm", "confirm <orderId>", runConfirm);
     registry.add("status", "status <orderId>", runStatus);
 }
