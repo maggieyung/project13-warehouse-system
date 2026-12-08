@@ -77,19 +77,21 @@ TEST(OrderCommandTest, ValidOrderReservesStock)
     EXPECT_EQ(book.size(), 1u);
 }
 
-// AC2 business rule: one short line rejects the whole order
-TEST(OrderCommandTest, InsufficientStockRejectsWholeOrder)
+// AC2 business rule (requirement 7): one short line backorders the whole order, shows
+// what is short and by how much, and reserves nothing
+TEST(OrderCommandTest, InsufficientStockBackordersWholeOrder)
 {
     OrderBook book;
     OrderBook::StockMap stock = sampleStock();
 
     std::string output = runOrderCommand(book, stock, "order C2 SKU-100:3 SKU-200:99");
 
-    EXPECT_TRUE(contains(output, "Rejected: insufficient stock for SKU-200")) << output;
-    EXPECT_FALSE(contains(output, "SKU-100")) << output;
+    EXPECT_EQ(output, "Order 1 created for C2 as backordered: SKU-200 short by 94 (need 99, "
+                      "available 5). No stock was reserved. Run confirm 1 once the stock is in.");
     EXPECT_EQ(stock.quantity("SKU-100"), 10);
     EXPECT_EQ(stock.quantity("SKU-200"), 5);
-    EXPECT_EQ(book.size(), 0u);
+    ASSERT_EQ(book.size(), 1u);
+    EXPECT_EQ(book.findOrder(1)->status(), OrderStatus::Backordered);
 }
 
 // AC3

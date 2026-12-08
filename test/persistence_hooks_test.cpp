@@ -80,7 +80,7 @@ TEST(OrderRestore, RestoredPendingOrderCanBeCancelledAndReleasesStock)
 {
     OrderBook book;
     Inventory stock;
-    stock.setQuantity("SKU-100", 7);  // saved after 3 were reserved
+    stock.setLevels("SKU-100", 10, 3);  // saved with 3 reserved for the order
     book.restoreOrder(1, "C1", {{"SKU-100", 3}}, OrderStatus::Pending);
 
     EXPECT_EQ(book.cancelOrder(1, stock), StatusChangeResult::Ok);

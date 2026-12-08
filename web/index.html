@@ -91,7 +91,7 @@
             <button type="button" class="btn ghost" id="add-line">Add line</button>
             <button type="submit" class="btn primary">Create order</button>
           </div>
-          <p class="hint">Runs <code>order &lt;customerId&gt; &lt;SKU&gt;:&lt;qty&gt; …</code>. Stock is reserved when the order is created. If any line is short, nothing is reserved.</p>
+          <p class="hint">Runs <code>order &lt;customerId&gt; &lt;SKU&gt;:&lt;qty&gt; …</code>. Stock is reserved when the order is created. If any line is short, the order is saved as backordered and nothing is reserved; confirm it once the stock is in.</p>
         </form>
 
         <div class="panel">
@@ -117,11 +117,11 @@
         <div class="panel">
           <div class="table-wrap">
             <table>
-              <thead><tr><th>SKU</th><th>Product</th><th>Location</th><th class="num">Available</th><th class="num">Reorder at</th><th>State</th><th class="actions-col">Adjust</th></tr></thead>
+              <thead><tr><th>SKU</th><th>Product</th><th>Location</th><th class="num">On hand</th><th class="num">Reserved</th><th class="num">Available</th><th class="num">Reorder at</th><th>State</th><th class="actions-col">Adjust</th></tr></thead>
               <tbody id="inventory-body"></tbody>
             </table>
           </div>
-          <p class="hint">Add runs <code>stock &lt;SKU&gt; &lt;qty&gt;</code>; Remove runs <code>remove &lt;SKU&gt; &lt;qty&gt;</code> (for damaged or discarded units). Orders reserve stock on their own.</p>
+          <p class="hint">Add runs <code>stock &lt;SKU&gt; &lt;qty&gt;</code>; Remove runs <code>remove &lt;SKU&gt; &lt;qty&gt;</code> (for damaged or discarded units, and only unreserved ones). Orders reserve stock on their own; shipping takes it off on hand.</p>
         </div>
       </section>
 

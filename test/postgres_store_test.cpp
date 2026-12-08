@@ -126,7 +126,7 @@ TEST_F(PostgresStoreTest, EverythingSurvivesAReconnect)
             EXPECT_EQ(state.book.createOrder("C2", {{"SKU-100", 1}}, state.stock, id),
                       OrderResult::Ok);
             state.book.fulfillOrder(1);
-            state.book.shipOrder(1);
+            state.book.shipOrder(1, state.stock);
             state.book.cancelOrder(2, state.stock);
             return true;
         });
@@ -194,6 +194,101 @@ TEST_F(PostgresStoreTest, NothingIsSavedWhenWorkThrows)
     // The connection is still usable afterwards.
     store.transact([](WarehouseState& state) { return state.stock.addStock("SKU-100", 1); });
     EXPECT_EQ(store.snapshot().stock.quantity("SKU-100"), 11);
+}
+
+TEST_F(PostgresStoreTest, ReservedStockAndBackordersSurviveAReconnect)
+{
+    {
+        PostgresStore store(storeUrl);
+        store.initialize();
+        store.transact([](WarehouseState& state) {
+            int id = 0;
+            EXPECT_EQ(state.book.createOrder("C1", {{"SKU-200", 2}}, state.stock, id),
+                      OrderResult::Ok);
+            EXPECT_EQ(state.book.createOrder("C2", {{"SKU-200", 9}}, state.stock, id),
+                      OrderResult::Backordered);
+            return true;
+        });
+    }
+
+    PostgresStore store(storeUrl);
+    WarehouseState state = store.snapshot();
+    EXPECT_EQ(state.stock.onHand("SKU-200"), 5);
+    EXPECT_EQ(state.stock.reserved("SKU-200"), 2);
+    EXPECT_EQ(state.stock.quantity("SKU-200"), 3);
+    EXPECT_EQ(state.book.findOrder(2)->status(), OrderStatus::Backordered);
+
+    // Receiving stock and confirming the backorder is saved too.
+    store.transact([](WarehouseState& state) {
+        state.stock.addStock("SKU-200", 6);
+        EXPECT_EQ(state.book.confirmBackorder(2, state.stock), StatusChangeResult::Ok);
+        return true;
+    });
+    state = store.snapshot();
+    EXPECT_EQ(state.book.findOrder(2)->status(), OrderStatus::Pending);
+    EXPECT_EQ(state.stock.onHand("SKU-200"), 11);
+    EXPECT_EQ(state.stock.reserved("SKU-200"), 11);
+}
+
+// A database made before on hand and reserved were split: `quantity` held the available
+// stock, with open orders' units already taken off.
+TEST_F(PostgresStoreTest, OldDatabaseIsMigratedWithoutChangingAvailableStock)
+{
+    runAdmin(storeUrl, R"SQL(
+        CREATE TABLE products (
+            sku TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+            unit_price DOUBLE PRECISION NOT NULL, location TEXT NOT NULL DEFAULT '',
+            reorder_threshold INTEGER NOT NULL, active BOOLEAN NOT NULL DEFAULT TRUE,
+            position INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+        CREATE TABLE inventory (
+            sku TEXT PRIMARY KEY, quantity INTEGER NOT NULL CHECK (quantity >= 0),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+        CREATE TABLE orders (
+            id INTEGER PRIMARY KEY CHECK (id > 0), customer_id TEXT NOT NULL,
+            status TEXT NOT NULL
+                CHECK (status IN ('pending', 'fulfilled', 'shipped', 'delivered', 'cancelled')),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+        CREATE TABLE order_lines (
+            order_id INTEGER NOT NULL REFERENCES orders (id) ON DELETE CASCADE,
+            line_no INTEGER NOT NULL, sku TEXT NOT NULL, quantity INTEGER NOT NULL,
+            PRIMARY KEY (order_id, line_no));
+        INSERT INTO products (sku, name, unit_price, reorder_threshold, position)
+            VALUES ('SKU-100', 'Sample', 0, 0, 0), ('SKU-200', 'Other', 0, 0, 1);
+        -- 10 received; orders took 3 (pending), 2 (fulfilled), 1 (shipped), 4 (cancelled, given back)
+        INSERT INTO inventory (sku, quantity) VALUES ('SKU-100', 4), ('SKU-200', 5);
+        INSERT INTO orders (id, customer_id, status) VALUES
+            (1, 'C1', 'pending'), (2, 'C2', 'fulfilled'), (3, 'C3', 'shipped'),
+            (4, 'C4', 'cancelled');
+        INSERT INTO order_lines VALUES (1, 1, 'SKU-100', 3), (2, 1, 'SKU-100', 2),
+            (3, 1, 'SKU-100', 1), (4, 1, 'SKU-100', 4);
+    )SQL");
+
+    PostgresStore store(storeUrl);
+    store.initialize();
+    store.initialize();  // a second start changes nothing more
+
+    WarehouseState state = store.snapshot();
+    EXPECT_EQ(state.stock.quantity("SKU-100"), 4);  // available unchanged
+    EXPECT_EQ(state.stock.reserved("SKU-100"), 5);  // the pending and fulfilled orders
+    EXPECT_EQ(state.stock.onHand("SKU-100"), 9);    // 10 received - 1 shipped
+    EXPECT_EQ(state.stock.onHand("SKU-200"), 5);
+    EXPECT_EQ(state.stock.reserved("SKU-200"), 0);
+    EXPECT_EQ(state.book.size(), 4u);  // no sample data added on top
+
+    // Shipping the fulfilled order now takes its units off on hand.
+    store.transact([](WarehouseState& state) {
+        EXPECT_EQ(state.book.shipOrder(2, state.stock), StatusChangeResult::Ok);
+        int id = 0;
+        EXPECT_EQ(state.book.createOrder("C5", {{"SKU-100", 50}}, state.stock, id),
+                  OrderResult::Backordered);  // the new status is allowed after migrating
+        return true;
+    });
+    state = store.snapshot();
+    EXPECT_EQ(state.stock.onHand("SKU-100"), 7);
+    EXPECT_EQ(state.stock.reserved("SKU-100"), 3);
+    EXPECT_EQ(state.book.findOrder(5)->status(), OrderStatus::Backordered);
 }
 
 TEST_F(PostgresStoreTest, TwoConnectionsSeeEachOthersChanges)

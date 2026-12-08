@@ -30,19 +30,23 @@ CREATE TABLE IF NOT EXISTS products (
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Available stock = on_hand - reserved. Pending and fulfilled orders hold reservations.
 CREATE TABLE IF NOT EXISTS inventory (
     sku        TEXT PRIMARY KEY,
-    quantity   INTEGER NOT NULL CHECK (quantity >= 0),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    on_hand    INTEGER NOT NULL CHECK (on_hand >= 0),
+    reserved   INTEGER NOT NULL DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT inventory_reserved_check CHECK (reserved >= 0 AND reserved <= on_hand)
 );
 
 CREATE TABLE IF NOT EXISTS orders (
     id          INTEGER PRIMARY KEY CHECK (id > 0),
     customer_id TEXT NOT NULL,
-    status      TEXT NOT NULL
-                CHECK (status IN ('pending', 'fulfilled', 'shipped', 'delivered', 'cancelled')),
+    status      TEXT NOT NULL,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT orders_status_check CHECK (status IN ('pending', 'fulfilled', 'shipped',
+                                                     'delivered', 'cancelled', 'backordered'))
 );
 
 CREATE TABLE IF NOT EXISTS order_lines (
@@ -52,6 +56,43 @@ CREATE TABLE IF NOT EXISTS order_lines (
     quantity INTEGER NOT NULL CHECK (quantity > 0),
     PRIMARY KEY (order_id, line_no)
 );
+)SQL";
+
+// Brings a database made by an earlier version up to date. Each step checks whether it is
+// needed, so this is safe to run on every start.
+const char* const kMigrationSql = R"SQL(
+DO $$
+BEGIN
+    -- Earlier versions kept one `quantity` per SKU: the available stock, with open orders'
+    -- units already taken off. Now on hand and reserved are separate, so put each open
+    -- (pending or fulfilled) order's units back on hand as reserved. Available is unchanged.
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = current_schema() AND table_name = 'inventory'
+                 AND column_name = 'quantity') THEN
+        ALTER TABLE inventory RENAME COLUMN quantity TO on_hand;
+        ALTER TABLE inventory ADD COLUMN reserved INTEGER NOT NULL DEFAULT 0;
+        UPDATE inventory i
+           SET reserved = r.total, on_hand = i.on_hand + r.total
+          FROM (SELECT l.sku, SUM(l.quantity)::INTEGER AS total
+                  FROM order_lines l JOIN orders o ON o.id = l.order_id
+                 WHERE o.status IN ('pending', 'fulfilled')
+                 GROUP BY l.sku) r
+         WHERE r.sku = i.sku;
+        ALTER TABLE inventory ADD CONSTRAINT inventory_reserved_check
+            CHECK (reserved >= 0 AND reserved <= on_hand);
+    END IF;
+
+    -- Earlier versions did not allow the 'backordered' status.
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                   WHERE conrelid = 'orders'::regclass AND conname = 'orders_status_check'
+                     AND pg_get_constraintdef(oid) LIKE '%backordered%') THEN
+        ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check;
+        ALTER TABLE orders ADD CONSTRAINT orders_status_check
+            CHECK (status IN ('pending', 'fulfilled', 'shipped', 'delivered', 'cancelled',
+                              'backordered'));
+    END IF;
+END
+$$;
 )SQL";
 
 // Owns a PGresult and frees it.
@@ -160,7 +201,7 @@ ProductRow toRow(const Product& product, int position)
 
 struct PostgresStore::Baseline {
     std::map<std::string, ProductRow> products;
-    std::map<std::string, int> stock;
+    std::map<std::string, std::pair<int, int>> stock;  // sku -> {on hand, reserved}
     std::map<int, OrderStatus> orders;
 };
 
@@ -223,6 +264,7 @@ void PostgresStore::initialize()
         // The lock also keeps two processes that start together from seeding twice.
         execute(kLockSql);
         execute(kSchemaSql);
+        execute(kMigrationSql);
 
         auto existing = query(connection_, "SELECT EXISTS (SELECT 1 FROM products) "
                                            "OR EXISTS (SELECT 1 FROM orders)");
@@ -300,11 +342,16 @@ void PostgresStore::load(WarehouseState& state, Baseline* baseline)
         }
     }
 
-    auto stock = query(connection_, "SELECT sku, quantity FROM inventory");
+    auto stock = query(connection_, "SELECT sku, on_hand, reserved FROM inventory");
     for (int row = 0; row < stock->rows(); ++row) {
-        state.stock.setQuantity(stock->text(row, 0), stock->integer(row, 1));
+        const std::string sku = stock->text(row, 0);
+        const int onHand = stock->integer(row, 1);
+        const int reserved = stock->integer(row, 2);
+        if (!state.stock.setLevels(sku, onHand, reserved)) {
+            throw DatabaseError("Saved stock for " + sku + " is invalid.");
+        }
         if (baseline != nullptr) {
-            baseline->stock.emplace(stock->text(row, 0), stock->integer(row, 1));
+            baseline->stock.emplace(sku, std::make_pair(onHand, reserved));
         }
     }
 
@@ -357,15 +404,17 @@ void PostgresStore::save(const WarehouseState& state, const Baseline& baseline)
                std::to_string(row.position)});
     }
 
-    for (const auto& entry : state.stock.entries()) {
-        auto saved = baseline.stock.find(entry.first);
-        if (saved != baseline.stock.end() && saved->second == entry.second) {
+    for (const StockLevel& level : state.stock.levels()) {
+        auto saved = baseline.stock.find(level.sku);
+        if (saved != baseline.stock.end() &&
+            saved->second == std::make_pair(level.onHand, level.reserved)) {
             continue;
         }
         query(connection_,
-              "INSERT INTO inventory (sku, quantity) VALUES ($1, $2) "
-              "ON CONFLICT (sku) DO UPDATE SET quantity = EXCLUDED.quantity, updated_at = now()",
-              {entry.first, std::to_string(entry.second)});
+              "INSERT INTO inventory (sku, on_hand, reserved) VALUES ($1, $2, $3) "
+              "ON CONFLICT (sku) DO UPDATE SET on_hand = EXCLUDED.on_hand, "
+              "reserved = EXCLUDED.reserved, updated_at = now()",
+              {level.sku, std::to_string(level.onHand), std::to_string(level.reserved)});
     }
 
     for (const Order* order : state.book.allOrders()) {

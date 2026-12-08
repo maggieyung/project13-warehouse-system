@@ -135,6 +135,7 @@ add_executable(warehouse_tests
     test/web_api_test.cpp
     test/postgres_store_test.cpp
     test/web_auth_test.cpp
+    test/backorder_test.cpp
 )
 target_link_libraries(warehouse_tests PRIVATE
     warehouse_api warehouse_db PostgreSQL::PostgreSQL GTest::gtest_main)

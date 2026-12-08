@@ -75,16 +75,48 @@ TEST_F(WebApiTest, CreateOrderReservesStockWithConsoleMessage)
     EXPECT_EQ(response.body["state"]["orders"][0]["actions"], json({"fulfill", "cancel"}));
 }
 
-TEST_F(WebApiTest, ShortOrderIsRejectedAndChangesNothing)
+TEST_F(WebApiTest, ShortOrderIsBackorderedAndReservesNothing)
 {
     ApiResponse response = order("C2", json::array({{{"sku", "SKU-200"}, {"quantity", 99}}}));
 
-    EXPECT_EQ(response.status, 409);
-    EXPECT_FALSE(response.body["ok"].get<bool>());
-    EXPECT_FALSE(response.changed);
-    EXPECT_EQ(message(response), "Rejected: insufficient stock for SKU-200. No stock was reserved.");
+    EXPECT_EQ(response.status, 201);
+    EXPECT_TRUE(response.body["ok"].get<bool>());
+    EXPECT_TRUE(response.changed);
+    EXPECT_EQ(response.body["orderStatus"], "backordered");
+    EXPECT_EQ(message(response), "Order 1 created for C2 as backordered: SKU-200 short by 94 "
+                                 "(need 99, available 5). No stock was reserved. Run confirm 1 "
+                                 "once the stock is in.");
     EXPECT_EQ(state.stock.quantity("SKU-200"), 5);
-    EXPECT_EQ(state.book.size(), 0u);
+    EXPECT_EQ(response.body["state"]["summary"]["byStatus"]["backordered"], 1);
+    EXPECT_EQ(response.body["state"]["orders"][0]["actions"], json({"confirm", "cancel"}));
+}
+
+TEST_F(WebApiTest, BackorderIsConfirmedOnceStockArrives)
+{
+    order("C2", json::array({{{"sku", "SKU-200"}, {"quantity", 8}}}));
+
+    ApiResponse early = post("/api/orders/1/confirm", json::object());
+    EXPECT_EQ(early.status, 409);
+    EXPECT_FALSE(early.changed);
+    EXPECT_EQ(message(early), "Order 1 is still backordered: SKU-200 short by 3 (need 8, "
+                              "available 5). No stock was reserved.");
+
+    ApiResponse received =
+        post("/api/stock", {{"sku", "SKU-200"}, {"quantity", 3}, {"mode", "add"}});
+    EXPECT_EQ(message(received),
+              "Stock added successfully.\nAvailable quantity: 8\nOn hand: 8, reserved: 0\n"
+              "Backordered orders that can now be filled (oldest first): #1. Run confirm "
+              "<orderId> to reserve their stock.");
+    EXPECT_EQ(received.body["state"]["summary"]["fillableBackorders"], json({1}));
+
+    ApiResponse confirmed = post("/api/orders/1/confirm", json::object());
+    EXPECT_EQ(confirmed.status, 200);
+    EXPECT_EQ(message(confirmed), "Order 1 confirmed and pending. Reserved: SKU-200 x8");
+    EXPECT_EQ(state.stock.reserved("SKU-200"), 8);
+    EXPECT_EQ(state.stock.quantity("SKU-200"), 0);
+    EXPECT_EQ(confirmed.body["state"]["inventory"][1],
+              json({{"sku", "SKU-200"}, {"onHand", 8}, {"reserved", 8}, {"available", 0},
+                    {"inCatalog", true}}));
 }
 
 TEST_F(WebApiTest, OrderForMissingOrInactiveProductIsRejected)
@@ -112,7 +144,8 @@ TEST_F(WebApiTest, DuplicateLinesAreCombinedBeforeTheStockCheck)
 {
     ApiResponse response = order("C4", json::array({{{"sku", "SKU-100"}, {"quantity", 6}},
                                                     {{"sku", "SKU-100"}, {"quantity", 6}}}));
-    EXPECT_EQ(response.status, 409);
+    EXPECT_EQ(response.status, 201);
+    EXPECT_EQ(response.body["orderStatus"], "backordered");  // 12 needed, 10 available
     EXPECT_EQ(state.stock.quantity("SKU-100"), 10);
 }
 
@@ -163,11 +196,11 @@ TEST_F(WebApiTest, StockAddAndRemove)
 {
     ApiResponse added = post("/api/stock", {{"sku", "SKU-200"}, {"quantity", 5}, {"mode", "add"}});
     EXPECT_EQ(added.status, 200);
-    EXPECT_EQ(message(added), "Stock added successfully.\nAvailable quantity: 10");
+    EXPECT_EQ(message(added), "Stock added successfully.\nAvailable quantity: 10\nOn hand: 10, reserved: 0");
 
     ApiResponse removed =
         post("/api/stock", {{"sku", "SKU-200"}, {"quantity", 3}, {"mode", "remove"}});
-    EXPECT_EQ(message(removed), "Stock removed successfully.\nAvailable quantity: 7");
+    EXPECT_EQ(message(removed), "Stock removed successfully.\nAvailable quantity: 7\nOn hand: 7, reserved: 0");
     EXPECT_EQ(state.stock.quantity("SKU-200"), 7);
 }
 
@@ -277,7 +310,7 @@ TEST_F(WebApiTest, ReportsReturnTheConsoleText)
     EXPECT_EQ(summary.status, 200);
     EXPECT_EQ(summary.body["text"],
               "Order Summary\nTotal orders: 1\nPending orders: 1\nFulfilled orders: 0\n"
-              "Other orders: 0");
+              "Backordered orders: 0\nOther orders: 0");
     // An unknown type gets the report command's own list of reports.
     EXPECT_EQ(get("/api/reports/nope").body["text"].get<std::string>().rfind("Available reports:", 0), 0u);
 }

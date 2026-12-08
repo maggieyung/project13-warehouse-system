@@ -15,6 +15,8 @@ std::string toString(OrderStatus status)
         return "delivered";
     case OrderStatus::Cancelled:
         return "cancelled";
+    case OrderStatus::Backordered:
+        return "backordered";
     }
     return "unknown";
 }
@@ -23,7 +25,7 @@ bool parseOrderStatus(const std::string& text, OrderStatus& status)
 {
     static const OrderStatus kAll[] = {OrderStatus::Pending, OrderStatus::Fulfilled,
                                        OrderStatus::Shipped, OrderStatus::Delivered,
-                                       OrderStatus::Cancelled};
+                                       OrderStatus::Cancelled, OrderStatus::Backordered};
     for (OrderStatus candidate : kAll) {
         if (toString(candidate) == text) {
             status = candidate;
@@ -44,6 +46,8 @@ bool canTransition(OrderStatus from, OrderStatus to)
         {OrderStatus::Pending, OrderStatus::Cancelled},
         {OrderStatus::Fulfilled, OrderStatus::Shipped},
         {OrderStatus::Shipped, OrderStatus::Delivered},
+        {OrderStatus::Backordered, OrderStatus::Pending},
+        {OrderStatus::Backordered, OrderStatus::Cancelled},
     };
     for (const Transition& transition : kAllowed) {
         if (transition.from == from && transition.to == to) {
@@ -51,6 +55,11 @@ bool canTransition(OrderStatus from, OrderStatus to)
         }
     }
     return false;
+}
+
+bool holdsReservation(OrderStatus status)
+{
+    return status == OrderStatus::Pending || status == OrderStatus::Fulfilled;
 }
 
 Order::Order(int id, std::string customerId, std::vector<OrderLine> lines, OrderStatus status)

@@ -18,7 +18,7 @@ struct ApiResponse {
 // The server (src/web_main.cpp) loads the state, calls handle(), and saves when `changed`.
 //
 // Every change runs through the project's console commands (CommandRegistry, src/commands/):
-// orders and status changes through order/fulfill/ship/deliver/cancel, stock through
+// orders and status changes through order/confirm/fulfill/ship/deliver/cancel, stock through
 // stock/remove, products through `product add|edit|deactivate` with the form's values typed
 // into its prompts, and reports through `report`. Rules and messages match ./warehouse.
 //
@@ -30,7 +30,7 @@ struct ApiResponse {
 //   POST /api/products/deactivate           {sku}
 //   POST /api/stock                         {sku, quantity, mode: "add" | "remove"}
 //   POST /api/orders                        {customerId, lines: [{sku, quantity}, ...]}
-//   POST /api/orders/<id>/<action>          action: fulfill|ship|deliver|cancel
+//   POST /api/orders/<id>/<action>          action: confirm|fulfill|ship|deliver|cancel
 //   POST /api/command                       {line}: any console command, as typed
 //
 // Every reply is a JSON object with "ok" and "message"; changing requests also return the

@@ -152,6 +152,8 @@ json productJson(const Product& product, const Inventory& stock)
 {
     const int available = stock.quantity(product.getSku());
     return {{"sku", product.getSku()},
+            {"onHand", stock.onHand(product.getSku())},
+            {"reserved", stock.reserved(product.getSku())},
             {"name", product.getName()},
             {"description", product.getDescription()},
             {"unitPrice", product.getUnitPrice()},
@@ -175,7 +177,8 @@ json orderJson(const Order& order)
         const char* name;
         OrderStatus target;
     };
-    static const Action kActions[] = {{"fulfill", OrderStatus::Fulfilled},
+    static const Action kActions[] = {{"confirm", OrderStatus::Pending},
+                                      {"fulfill", OrderStatus::Fulfilled},
                                       {"ship", OrderStatus::Shipped},
                                       {"deliver", OrderStatus::Delivered},
                                       {"cancel", OrderStatus::Cancelled}};
@@ -219,16 +222,22 @@ json WebApi::stateJson(const WarehouseState& state)
     }
 
     json inventory = json::array();
-    for (const auto& entry : state.stock.entries()) {
-        inventory.push_back({{"sku", entry.first},
-                             {"quantity", entry.second},
-                             {"inCatalog", state.catalog.findProduct(entry.first) != nullptr}});
-        unitsAvailable += entry.second;
+    long long unitsOnHand = 0;
+    long long unitsReserved = 0;
+    for (const StockLevel& level : state.stock.levels()) {
+        inventory.push_back({{"sku", level.sku},
+                             {"onHand", level.onHand},
+                             {"reserved", level.reserved},
+                             {"available", level.available()},
+                             {"inCatalog", state.catalog.findProduct(level.sku) != nullptr}});
+        unitsAvailable += level.available();
+        unitsOnHand += level.onHand;
+        unitsReserved += level.reserved;
     }
 
     json orders = json::array();
-    json counts = {{"pending", 0}, {"fulfilled", 0}, {"shipped", 0},
-                   {"delivered", 0}, {"cancelled", 0}};
+    json counts = {{"backordered", 0}, {"pending", 0},   {"fulfilled", 0},
+                   {"shipped", 0},     {"delivered", 0}, {"cancelled", 0}};
     for (const Order* order : state.book.allOrders()) {
         orders.push_back(orderJson(*order));
         const std::string status = toString(order->status());
@@ -243,7 +252,10 @@ json WebApi::stateJson(const WarehouseState& state)
               {"byStatus", counts},
               {"products", state.catalog.getAllProducts().size()},
               {"lowStock", lowStock},
-              {"unitsAvailable", unitsAvailable}}}};
+              {"unitsAvailable", unitsAvailable},
+              {"unitsOnHand", unitsOnHand},
+              {"unitsReserved", unitsReserved},
+              {"fillableBackorders", state.book.fillableBackorders(state.stock)}}}};
 }
 
 std::string WebApi::run(WarehouseState& state, const std::string& line,
@@ -424,21 +436,29 @@ ApiResponse WebApi::createOrder(WarehouseState& state, const json& body) const
     ApiResponse response = reply(statusFor(ok, message, 201), ok, message);
     response.changed = ok;
     if (ok) {
-        response.body["orderId"] = state.book.allOrders().back()->id();
+        // Short stock still creates the order, as backordered.
+        const Order* created = state.book.allOrders().back();
+        response.body["orderId"] = created->id();
+        response.body["orderStatus"] = toString(created->status());
     }
     return response;
 }
 
-// fulfill | ship | deliver | cancel <orderId>
+// confirm | fulfill | ship | deliver | cancel <orderId>
 ApiResponse WebApi::changeOrder(WarehouseState& state, const std::string& id,
                                 const std::string& action) const
 {
-    if (action != "fulfill" && action != "ship" && action != "deliver" && action != "cancel") {
+    if (action != "confirm" && action != "fulfill" && action != "ship" && action != "deliver" &&
+        action != "cancel") {
         return reply(404, false, "Not found.");
     }
+    // Whether it worked is whether the order's status changed.
+    int number = 0;
+    const Order* order = parsePositiveInt(id, number) ? state.book.findOrder(number) : nullptr;
+    const OrderStatus before = order != nullptr ? order->status() : OrderStatus::Pending;
+
     const std::string message = run(state, action + " " + id);
-    const bool ok = message.find(" marked ") != std::string::npos ||
-                    message.find(" cancelled. Released") != std::string::npos;
+    const bool ok = order != nullptr && order->status() != before;
 
     ApiResponse response = reply(statusFor(ok, message), ok, message);
     response.changed = ok;
