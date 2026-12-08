@@ -1,0 +1,6 @@
+build
+.git
+.github
+demo
+*.md
+.DS_Store
