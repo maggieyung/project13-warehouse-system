@@ -87,10 +87,30 @@ cmake -S . -B build && cmake --build build
 | **Reports** | The five operational reports, as the console prints them. |
 | **Console** | Type any console command, as in `./build/warehouse`. |
 
-Options: `--port <n>` (default 8080), `--db <url>`, `--memory`, `--host <address>`. The server only listens on this computer (127.0.0.1) unless you pass `--host`. It has no login, so don't expose it on a shared network.
+Options: `--port <n>` (default `$PORT`, or 8080), `--db <url>`, `--memory`, `--host <address>`. The server only listens on this computer (127.0.0.1) unless you pass `--host`. Listening anywhere else needs a shared password in `WAREHOUSE_WEB_PASSWORD` (user name `WAREHOUSE_WEB_USER`, default `warehouse`); the server won't start without it.
 
 Every change goes through the project's console commands (`CommandRegistry`, `src/commands/`): orders and status changes through `order`/`fulfill`/`ship`/`deliver`/`cancel`, stock through `stock`/`remove`, products through `product add`/`edit`/`deactivate` (the form's values are typed into its prompts), and reports through `report`. So the rules and messages are the same as in the console app. The JSON API is listed in `include/WebApi.h`.
 
+
+## Deploy to Render
+
+The repository has what Render needs: a `Dockerfile` for the web server and a `render.yaml` Blueprint that also creates a PostgreSQL database.
+
+1. In the [Render dashboard](https://dashboard.render.com), choose **New > Blueprint** and connect this GitHub repository. Pick the branch to deploy.
+2. Render reads `render.yaml` and lists two resources: `warehouse-web` (web service) and `warehouse-db` (PostgreSQL). It asks for `WAREHOUSE_WEB_PASSWORD`: enter the shared password your team will use.
+3. Click **Apply**. The first build takes a few minutes. When it's live, open the `onrender.com` URL and sign in with user `warehouse` and that password.
+
+The database URL is passed in by Render (`WAREHOUSE_DB_URL`); no secret is stored in the repository. To change the password later, edit `WAREHOUSE_WEB_PASSWORD` under the service's **Environment** tab.
+
+On the free plan, the web service sleeps after 15 minutes without visits (the next visit takes about a minute to wake it), and the free database expires after 30 days unless upgraded.
+
+To try the same image locally:
+
+```sh
+docker build -t warehouse-web .
+docker run -p 8080:8080 -e WAREHOUSE_WEB_PASSWORD=pick-one \
+  -e WAREHOUSE_DB_URL=postgresql://warehouse:warehouse@host.docker.internal:5432/warehouse warehouse-web
+```
 
 ## Run the console app
 
@@ -237,7 +257,7 @@ ctest --test-dir build -R ReportService --output-on-failure
 - Sample products and stock (SKU-100 x10, SKU-200 x5) are added only to a brand-new database (`addSampleData` in `src/WarehouseState.cpp`). The `stock` and `remove` commands allow employees to manually increase and decrease available inventory (#5).
 - While the console app is waiting at a `product add` or `product edit` prompt, it holds the database lock, so the web UI answers "busy" after 5 seconds until the prompt is finished.
 - Each command loads the whole warehouse from the database and writes back only what changed. That is fast for a class-sized warehouse (thousands of orders), not for millions.
-- The web UI has no login; it is meant for one computer (it listens on 127.0.0.1).
+- The web UI has one shared password for everyone (needed whenever it listens beyond this computer, as on Render), not individual accounts.
 - The older standalone browser demo (`demo/index.html`) is separate from the web UI: it has its own JavaScript copy of the order logic and only knows `order` and `fulfill`. The web UI (`web/`) replaces it for real use.
 - Inventory only tracks the available quantity. Reserved stock is subtracted when an order is created and is not tracked separately.
 - No Customer class: a customer id is any word (#15, not planned yet).
@@ -251,6 +271,8 @@ ctest --test-dir build -R ReportService --output-on-failure
 Warehouse-system/
 ├── CMakeLists.txt               build for the apps, libraries, and tests
 ├── docker-compose.yml           local PostgreSQL server
+├── Dockerfile                   container for the web UI (used by Render)
+├── render.yaml                  Render Blueprint: web service + PostgreSQL
 ├── .github/workflows/ci.yml     CI: configure, build, test (Linux, Windows, macOS)
 ├── include/
 │   ├── Order.h                  OrderLine, Order, OrderStatus and its transition table
@@ -265,7 +287,8 @@ Warehouse-system/
 │   ├── ReportService.h          operational reports
 │   ├── WarehouseState.h         products + stock + orders together; sample data
 │   ├── PostgresStore.h          load and save the warehouse in PostgreSQL
-│   └── WebApi.h                 the web UI's JSON API (no HTTP code, unit-tested)
+│   ├── WebApi.h                 the web UI's JSON API (no HTTP code, unit-tested)
+│   └── WebAuth.h                shared-password check for the web server
 ├── src/
 │   ├── Order.cpp / OrderBook.cpp / OrderCommand.cpp / CommandRegistry.cpp
 │   ├── commands/                one file of console commands per feature
@@ -273,7 +296,7 @@ Warehouse-system/
 │   ├── inventory.cpp
 │   ├── product.cpp / ProductCatalog.cpp / ProductCommand.cpp
 │   ├── ReportService.cpp
-│   ├── WarehouseState.cpp / PostgresStore.cpp / WebApi.cpp
+│   ├── WarehouseState.cpp / PostgresStore.cpp / WebApi.cpp / WebAuth.cpp
 │   ├── main.cpp                 console loop
 │   └── web_main.cpp             web server (warehouse_web)
 ├── web/                         the web UI: index.html, app.js, styles.css (no build step)
@@ -289,5 +312,6 @@ Warehouse-system/
     ├── report_service_test.cpp
     ├── persistence_hooks_test.cpp restoring saved orders and stock
     ├── web_api_test.cpp         the web UI's JSON API
+    ├── web_auth_test.cpp        the shared-password check
     └── postgres_store_test.cpp  saving and loading (needs WAREHOUSE_TEST_DB_URL)
 ```

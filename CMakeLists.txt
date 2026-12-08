@@ -87,7 +87,7 @@ add_library(warehouse_db src/PostgresStore.cpp)
 target_link_libraries(warehouse_db PUBLIC warehouse_core PRIVATE PostgreSQL::PostgreSQL)
 
 # The JSON API behind the web UI (no HTTP or database code, so it is unit-tested directly)
-add_library(warehouse_api src/WebApi.cpp)
+add_library(warehouse_api src/WebApi.cpp src/WebAuth.cpp)
 target_link_libraries(warehouse_api PUBLIC warehouse_core nlohmann_json::nlohmann_json)
 
 # Console application
@@ -134,6 +134,7 @@ add_executable(warehouse_tests
     test/persistence_hooks_test.cpp
     test/web_api_test.cpp
     test/postgres_store_test.cpp
+    test/web_auth_test.cpp
 )
 target_link_libraries(warehouse_tests PRIVATE
     warehouse_api warehouse_db PostgreSQL::PostgreSQL GTest::gtest_main)

@@ -1,0 +1,28 @@
+# Render Blueprint: the warehouse web UI plus its PostgreSQL database.
+# In Render: New > Blueprint, pick this repository, and enter a password when asked.
+# See "Deploy to Render" in README.md.
+
+databases:
+  - name: warehouse-db
+    plan: free
+    databaseName: warehouse
+    user: warehouse
+
+services:
+  - type: web
+    name: warehouse-web
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    envVars:
+      - key: WAREHOUSE_DB_URL
+        fromDatabase:
+          name: warehouse-db
+          property: connectionString
+      - key: WAREHOUSE_WEB_USER
+        value: warehouse
+      # The shared password. Render asks for it when the Blueprint is created; it is never
+      # stored in this repository.
+      - key: WAREHOUSE_WEB_PASSWORD
+        sync: false

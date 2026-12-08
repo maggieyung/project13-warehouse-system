@@ -3,7 +3,12 @@
 //   ./build/warehouse_web                 http://localhost:8080, PostgreSQL from WAREHOUSE_DB_URL
 //   ./build/warehouse_web --port 9000
 //   ./build/warehouse_web --memory        no database; sample data, nothing saved
+//
+// Listening on anything but this computer (--host 0.0.0.0, as on Render) needs a shared
+// password: set WAREHOUSE_WEB_PASSWORD (and optionally WAREHOUSE_WEB_USER, default
+// "warehouse"). The browser asks for it once. GET /healthz answers without it.
 
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <memory>
@@ -15,6 +20,7 @@
 #include "PostgresStore.h"
 #include "WarehouseState.h"
 #include "WebApi.h"
+#include "WebAuth.h"
 
 #ifndef WAREHOUSE_WEB_DIR
 #define WAREHOUSE_WEB_DIR "web"
@@ -30,17 +36,26 @@ void printUsage()
 {
     std::cout << "Usage: warehouse_web [--port <n>] [--host <address>] [--db <url>] [--memory]\n"
               << "                     [--web-dir <folder>]\n"
-              << "  --port     port to listen on (default 8080)\n"
+              << "  --port     port to listen on (default $PORT, or 8080)\n"
               << "  --host     address to listen on (default 127.0.0.1, this computer only)\n"
               << "  --db       PostgreSQL URL (default: $WAREHOUSE_DB_URL, or the\n"
               << "             docker-compose database on localhost:5432)\n"
               << "  --memory   keep everything in memory with the sample data; nothing is saved\n"
-              << "  --web-dir  folder holding index.html (default: the repo's web/ folder)\n";
+              << "  --web-dir  folder holding index.html (default: the repo's web/ folder)\n"
+              << "Environment:\n"
+              << "  WAREHOUSE_WEB_PASSWORD  shared password; required unless --host is this computer\n"
+              << "  WAREHOUSE_WEB_USER      user name for that password (default warehouse)\n";
 }
 
 std::string jsonError(const std::string& message)
 {
     return nlohmann::json{{"ok", false}, {"message", message}}.dump();
+}
+
+std::string environment(const char* name, const std::string& fallback = "")
+{
+    const char* value = std::getenv(name);
+    return value != nullptr && *value != '\0' ? value : fallback;
 }
 
 bool isLoopback(const std::string& host)
@@ -66,6 +81,21 @@ int main(int argc, char* argv[])
     std::string webDir = WAREHOUSE_WEB_DIR;
     int port = 8080;
     bool inMemory = false;
+    const std::string webUser = environment("WAREHOUSE_WEB_USER", "warehouse");
+    const std::string webPassword = environment("WAREHOUSE_WEB_PASSWORD");
+
+    // Hosts like Render say which port to use in $PORT.
+    if (!environment("PORT").empty()) {
+        try {
+            port = std::stoi(environment("PORT"));
+        } catch (const std::exception&) {
+            port = 0;
+        }
+        if (port <= 0 || port > 65535) {
+            std::cerr << "Error: $PORT needs a number from 1 to 65535.\n";
+            return 2;
+        }
+    }
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -92,6 +122,14 @@ int main(int argc, char* argv[])
             printUsage();
             return arg == "--help" || arg == "-h" ? 0 : 2;
         }
+    }
+
+    // Reachable by other computers: never without a password, since anyone could change data.
+    const bool needsPassword = !isLoopback(host) || !webPassword.empty();
+    if (!isLoopback(host) && webPassword.empty()) {
+        std::cerr << "Error: --host " << host << " lets other computers in, so set a shared\n"
+                  << "password in WAREHOUSE_WEB_PASSWORD first (see README.md).\n";
+        return 2;
     }
 
     if (!std::filesystem::exists(std::filesystem::path(webDir) / "index.html")) {
@@ -124,6 +162,27 @@ int main(int argc, char* argv[])
         std::cerr << "Error: cannot serve files from '" << webDir << "'.\n";
         return 1;
     }
+
+    // Health check for the host (Render calls it); says nothing about the data.
+    server.Get("/healthz", [](const httplib::Request&, httplib::Response& response) {
+        response.set_content("ok", "text/plain");
+    });
+
+    // The shared password, before any page, file or API request.
+    server.set_pre_routing_handler(
+        [&](const httplib::Request& request, httplib::Response& response) {
+            if (!needsPassword || request.path == "/healthz" ||
+                basicAuthAllows(request.get_header_value("Authorization"), webUser,
+                                webPassword)) {
+                return httplib::Server::HandlerResponse::Unhandled;
+            }
+            response.status = 401;
+            response.set_header("WWW-Authenticate", "Basic realm=\"Warehouse\", charset=\"UTF-8\"");
+            response.set_header("Cache-Control", "no-store");
+            response.set_content(jsonError("Sign in with the warehouse password."),
+                                 "application/json");
+            return httplib::Server::HandlerResponse::Handled;
+        });
 
     auto handleApi = [&](const httplib::Request& request, httplib::Response& response) {
         // Only answer pages served from this machine when listening on it: blocks other
@@ -197,6 +256,7 @@ int main(int argc, char* argv[])
     std::cout << "Warehouse web UI: http://" << shownHost << ":" << port << "\n"
               << (inMemory ? "In-memory session: nothing is saved.\n"
                            : "Using PostgreSQL. Changes are saved as you go.\n")
+              << (needsPassword ? "Password required (user '" + webUser + "').\n" : "")
               << "Press Ctrl+C to stop." << std::endl;
 
     if (!server.listen(host, port)) {
