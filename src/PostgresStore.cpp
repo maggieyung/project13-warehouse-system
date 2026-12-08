@@ -62,6 +62,8 @@ CREATE TABLE IF NOT EXISTS order_lines (
 // needed, so this is safe to run on every start.
 const char* const kMigrationSql = R"SQL(
 DO $$
+DECLARE
+    too_big RECORD;
 BEGIN
     -- Earlier versions kept one `quantity` per SKU: the available stock, with open orders'
     -- units already taken off. Now on hand and reserved are separate, so put each open
@@ -69,11 +71,28 @@ BEGIN
     IF EXISTS (SELECT 1 FROM information_schema.columns
                WHERE table_schema = current_schema() AND table_name = 'inventory'
                  AND column_name = 'quantity') THEN
+        -- Stock is a 32-bit int here and in the app. Old data could hold more than that once
+        -- reservations are counted on hand; stop with a clear message rather than overflow.
+        SELECT i.sku, i.quantity::BIGINT + SUM(l.quantity)::BIGINT AS units
+          INTO too_big
+          FROM inventory i
+          JOIN order_lines l ON l.sku = i.sku
+          JOIN orders o ON o.id = l.order_id AND o.status IN ('pending', 'fulfilled')
+         GROUP BY i.sku, i.quantity
+        HAVING i.quantity::BIGINT + SUM(l.quantity)::BIGINT > 2147483647
+         ORDER BY i.sku
+         LIMIT 1;
+        IF FOUND THEN
+            RAISE EXCEPTION 'Cannot upgrade stock for SKU %: on hand plus reserved would be % '
+                            'units, more than the 2147483647 this version supports.',
+                            too_big.sku, too_big.units;
+        END IF;
+
         ALTER TABLE inventory RENAME COLUMN quantity TO on_hand;
         ALTER TABLE inventory ADD COLUMN reserved INTEGER NOT NULL DEFAULT 0;
         UPDATE inventory i
            SET reserved = r.total, on_hand = i.on_hand + r.total
-          FROM (SELECT l.sku, SUM(l.quantity)::INTEGER AS total
+          FROM (SELECT l.sku, SUM(l.quantity::BIGINT)::INTEGER AS total
                   FROM order_lines l JOIN orders o ON o.id = l.order_id
                  WHERE o.status IN ('pending', 'fulfilled')
                  GROUP BY l.sku) r
@@ -136,13 +155,18 @@ PGresult* check(PGconn* connection, PGresult* result)
 }
 
 // Runs a statement with text parameters ($1, $2, ...). Parameters never become part of the
-// SQL text, so values such as product names cannot inject SQL.
+// SQL text, so values such as product names cannot inject SQL. A parameter containing a NUL
+// character is refused: libpq would send only the part before it, so "SKU-100\0x" would be
+// saved as (and overwrite) "SKU-100".
 std::unique_ptr<Result> query(PGconn* connection, const std::string& sql,
                               const std::vector<std::string>& params = {})
 {
     std::vector<const char*> values;
     values.reserve(params.size());
     for (const std::string& param : params) {
+        if (param.find('\0') != std::string::npos) {
+            throw DatabaseError("Text containing a NUL character cannot be saved.");
+        }
         values.push_back(param.c_str());
     }
     PGresult* result = PQexecParams(connection, sql.c_str(), static_cast<int>(values.size()),

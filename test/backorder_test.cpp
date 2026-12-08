@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
+
 #include "OrderBook.h"
 #include "OrderCommand.h"
 
@@ -78,7 +80,46 @@ TEST(StockLevelsTest, SetLevelsRejectsImpossibleLevels)
     EXPECT_EQ(stock.levels()[0].available(), 5);
 }
 
+TEST(StockLevelsTest, AddingCannotOverflowOnHand)
+{
+    const int max = std::numeric_limits<int>::max();
+    Inventory stock;
+    ASSERT_TRUE(stock.setLevels("SKU-1", max - 1, 0));
+    EXPECT_FALSE(stock.addStock("SKU-1", 2));
+    EXPECT_EQ(stock.onHand("SKU-1"), max - 1);
+    EXPECT_TRUE(stock.addStock("SKU-1", 1));
+    EXPECT_EQ(stock.onHand("SKU-1"), max);
+}
+
 // ---- OrderBook: backorders ----
+
+// Repeated lines for one SKU are added together; a total past the int range is refused
+// before anything is merged, stored, or reserved.
+TEST(BackorderTest, OverflowingDuplicateLinesAreRejected)
+{
+    OrderBook book;
+    Inventory stock = sampleStock();
+    int id = 0;
+    EXPECT_EQ(book.createOrder("C1",
+                               {{"SKU-100", 999999999}, {"SKU-100", 999999999},
+                                {"SKU-100", 999999999}},
+                               stock, id),
+              OrderResult::InvalidQuantity);
+    EXPECT_EQ(book.size(), 0u);
+    EXPECT_EQ(stock.onHand("SKU-100"), 10);
+    EXPECT_EQ(stock.reserved("SKU-100"), 0);
+}
+
+TEST(BackorderCommandTest, OverflowingDuplicateLinesAreRejectedAtTheConsole)
+{
+    OrderBook book;
+    Inventory stock = sampleStock();
+    EXPECT_EQ(runOrderCommand(book, stock,
+                              "order C1 SKU-100:999999999 SKU-100:999999999 SKU-100:999999999"),
+              "Rejected: each SKU's quantity must be from 1 to 2147483647");
+    EXPECT_EQ(book.size(), 0u);
+    EXPECT_EQ(stock.quantity("SKU-100"), 10);
+}
 
 TEST(BackorderTest, BackorderCannotBeFulfilledOrShipped)
 {

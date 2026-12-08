@@ -29,7 +29,8 @@ public:
     int reserved(const std::string& sku) const;
     bool contains(const std::string& sku) const;
 
-    // Received stock: adds `amount` to on hand. False for an empty SKU or amount <= 0.
+    // Received stock: adds `amount` to on hand. False for an empty SKU, amount <= 0, or if
+    // on hand would exceed the largest int (2147483647); then nothing changes.
     bool addStock(const std::string& sku, int amount);
 
     // Reserves `amount` for an order if that much is available. False otherwise.

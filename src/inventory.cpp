@@ -1,6 +1,7 @@
 #include "inventory.h"
 
 #include <algorithm>
+#include <limits>
 
 int Inventory::quantity(const std::string& sku) const
 {
@@ -39,7 +40,11 @@ bool Inventory::addStock(const std::string& sku, int amount)
     if (sku.empty() || amount <= 0) {
         return false;
     }
-    levels_[sku].onHand += amount;
+    Level& level = levels_[sku];  // a new SKU starts at 0, which no int amount overflows
+    if (amount > std::numeric_limits<int>::max() - level.onHand) {
+        return false;
+    }
+    level.onHand += amount;
     return true;
 }
 

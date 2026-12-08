@@ -1,5 +1,41 @@
 #include "OrderBook.h"
 
+#include <limits>
+#include <map>
+
+namespace {
+
+// True when every SKU's total quantity (duplicate lines added together) fits in an int, so
+// mergeDuplicateLines cannot overflow.
+bool totalsFit(const std::vector<OrderLine>& lines)
+{
+    std::map<std::string, long long> totals;
+    for (const OrderLine& line : lines) {
+        long long& total = totals[line.sku];
+        total += line.quantity;
+        if (total > std::numeric_limits<int>::max()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Reserves every line, or none: if one fails, the lines already reserved are released.
+bool reserveAll(const std::vector<OrderLine>& lines, Inventory& stock)
+{
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        if (!stock.reserveStock(lines[i].sku, lines[i].quantity)) {
+            for (std::size_t j = 0; j < i; ++j) {
+                stock.releaseStock(lines[j].sku, lines[j].quantity);
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
 std::string toString(OrderResult result)
 {
     switch (result) {
@@ -10,7 +46,7 @@ std::string toString(OrderResult result)
     case OrderResult::EmptyOrder:
         return "order has no lines";
     case OrderResult::InvalidQuantity:
-        return "quantity must be greater than 0";
+        return "each SKU's quantity must be from 1 to 2147483647";
     case OrderResult::UnknownSku:
         return "unknown SKU";
     case OrderResult::Backordered:
@@ -34,6 +70,9 @@ OrderResult OrderBook::createOrder(const std::string& customerId,
             return OrderResult::InvalidQuantity;
         }
     }
+    if (!totalsFit(lines)) {
+        return OrderResult::InvalidQuantity;
+    }
 
     std::vector<OrderLine> merged = mergeDuplicateLines(lines);
     if (!findUnknownSkus(merged, stock).empty()) {
@@ -47,9 +86,10 @@ OrderResult OrderBook::createOrder(const std::string& customerId,
         return OrderResult::Backordered;
     }
 
-    // Every line fits (shortages() checked each merged line), so each reservation succeeds.
-    for (const OrderLine& line : merged) {
-        stock.reserveStock(line.sku, line.quantity);
+    // shortages() found every merged line available; still, never store an order whose
+    // stock was not reserved.
+    if (!reserveAll(merged, stock)) {
+        return OrderResult::InvalidQuantity;
     }
     newId = nextId_++;
     orders_.push_back(std::make_unique<Order>(newId, customerId, merged));
@@ -188,11 +228,8 @@ StatusChangeResult OrderBook::confirmBackorder(int id, StockMap& stock)
     if (order->status() != OrderStatus::Backordered) {
         return StatusChangeResult::InvalidTransition;
     }
-    if (!shortages(order->lines(), stock).empty()) {
+    if (!shortages(order->lines(), stock).empty() || !reserveAll(order->lines(), stock)) {
         return StatusChangeResult::InsufficientStock;
-    }
-    for (const OrderLine& line : order->lines()) {
-        stock.reserveStock(line.sku, line.quantity);
     }
     order->transitionTo(OrderStatus::Pending);
     return StatusChangeResult::Ok;

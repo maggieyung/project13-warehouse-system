@@ -114,6 +114,14 @@ std::string runOrder(AppContext& ctx, const std::vector<std::string>& args)
                 return "Error: Product " + line.sku + " is inactive.";
             }
         }
+        // An active product that has never had stock has no inventory entry yet. Give it a
+        // zero one, so an order for it is backordered (demand is recorded) instead of
+        // rejected as an unknown SKU.
+        for (const OrderLine& line : parsed.lines) {
+            if (!ctx.stock.contains(line.sku)) {
+                ctx.stock.setLevels(line.sku, 0, 0);
+            }
+        }
     }
 
     int newId = 0;

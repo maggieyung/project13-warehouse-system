@@ -291,6 +291,67 @@ TEST_F(PostgresStoreTest, OldDatabaseIsMigratedWithoutChangingAvailableStock)
     EXPECT_EQ(state.book.findOrder(5)->status(), OrderStatus::Backordered);
 }
 
+// Old data whose reservations would push on hand past the int range is refused with a clear
+// message instead of an overflow, and nothing is changed.
+TEST_F(PostgresStoreTest, OldDatabaseTooLargeToMigrateFailsClearly)
+{
+    runAdmin(storeUrl, R"SQL(
+        CREATE TABLE products (
+            sku TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+            unit_price DOUBLE PRECISION NOT NULL, location TEXT NOT NULL DEFAULT '',
+            reorder_threshold INTEGER NOT NULL, active BOOLEAN NOT NULL DEFAULT TRUE,
+            position INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+        CREATE TABLE inventory (
+            sku TEXT PRIMARY KEY, quantity INTEGER NOT NULL CHECK (quantity >= 0),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+        CREATE TABLE orders (
+            id INTEGER PRIMARY KEY CHECK (id > 0), customer_id TEXT NOT NULL,
+            status TEXT NOT NULL
+                CHECK (status IN ('pending', 'fulfilled', 'shipped', 'delivered', 'cancelled')),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+        CREATE TABLE order_lines (
+            order_id INTEGER NOT NULL REFERENCES orders (id) ON DELETE CASCADE,
+            line_no INTEGER NOT NULL, sku TEXT NOT NULL, quantity INTEGER NOT NULL,
+            PRIMARY KEY (order_id, line_no));
+        INSERT INTO products (sku, name, unit_price, reorder_threshold, position)
+            VALUES ('SKU-100', 'Sample', 0, 0, 0);
+        INSERT INTO inventory (sku, quantity) VALUES ('SKU-100', 5);
+        INSERT INTO orders (id, customer_id, status) VALUES
+            (1, 'C1', 'pending'), (2, 'C2', 'pending'), (3, 'C3', 'pending');
+        INSERT INTO order_lines VALUES (1, 1, 'SKU-100', 999999999),
+            (2, 1, 'SKU-100', 999999999), (3, 1, 'SKU-100', 999999999);
+    )SQL");
+
+    PostgresStore store(storeUrl);
+    try {
+        store.initialize();
+        ADD_FAILURE() << "expected the migration to refuse";
+    } catch (const DatabaseError& error) {
+        EXPECT_NE(std::string(error.what()).find("SKU-100"), std::string::npos) << error.what();
+    }
+}
+
+// Whatever path a NUL character arrives by (the console reads raw input), saving refuses it
+// rather than letting libpq cut "SKU-100\0x" short and overwrite SKU-100.
+TEST_F(PostgresStoreTest, TextWithANulCharacterIsNeverSaved)
+{
+    PostgresStore store(storeUrl);
+    store.initialize();
+    EXPECT_THROW(store.transact([](WarehouseState& state) {
+                     state.catalog.addProduct(
+                         Product(std::string("SKU-100\0x", 9), "Overwrite", "", 1.0, "", 0));
+                     return true;
+                 }),
+                 DatabaseError);
+
+    WarehouseState state = store.snapshot();
+    ASSERT_NE(state.catalog.findProduct("SKU-100"), nullptr);
+    EXPECT_NE(state.catalog.findProduct("SKU-100")->getName(), "Overwrite");
+    EXPECT_EQ(state.catalog.getAllProducts().size(), 2u);
+}
+
 TEST_F(PostgresStoreTest, TwoConnectionsSeeEachOthersChanges)
 {
     PostgresStore console(storeUrl);

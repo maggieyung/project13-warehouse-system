@@ -12,10 +12,11 @@ Develop a system that manages products, available inventory, customer orders, an
 
 A C++17 warehouse system with a **web UI** and a **console app**, both saving to **PostgreSQL**. Working features:
 
-- **Create orders** (Milestone 3 vertical slice): the system checks stock, reserves it, and prints the result. If any line is short or a SKU is unknown, the whole order is rejected and no stock changes. See [docs/milestone3/vertical-slice.md](docs/milestone3/vertical-slice.md).
+- **Create orders** (Milestone 3 vertical slice): the system checks stock for every line and reserves all of it. If any line is short, the whole order is saved as **backordered**: the reply shows which SKUs are short and by how much, and nothing is reserved. An unknown SKU or a bad quantity rejects the order.
+- **Backorders** (#6): when stock comes in, `stock` lists the backorders that can now be filled, oldest first, and `confirm <orderId>` reserves one's stock and makes it pending.
 - **Track order status** (#1): every order moves through `pending → fulfilled → shipped → delivered`, and `status <orderId>` shows where it is. Steps cannot be skipped or undone.
-- **Cancel orders** (#9): a pending order can be cancelled, which gives its reserved stock back. Fulfilled, shipped, and delivered orders cannot be cancelled.
-- **Inventory** with add, reserve, release, and remove (`include/inventory.h`), used by orders.
+- **Cancel orders** (#9): a pending order can be cancelled, which gives its reserved stock back; a backordered one can be cancelled too. Fulfilled, shipped, and delivered orders cannot be cancelled.
+- **Inventory** tracks on hand and reserved per SKU (`include/inventory.h`); available = on hand − reserved. Shipping takes an order's units off on hand.
 - **Product management** (#16) and **operational reports** (#13); see the sections below.
 - **Product creation** as a separate demo (`product_demo`).
 - **PostgreSQL storage**: products, stock, and orders are saved as you go and are still there next time. The console app and the web UI can run at the same time on the same data.
@@ -144,8 +145,15 @@ Example session on a new database (sample stock is `SKU-100` x10 and `SKU-200` x
 ```
 > order C1 SKU-100:3
 Order 1 created for C1. Reserved: SKU-100 x3
-> order C2 SKU-200:99
-Rejected: insufficient stock for SKU-200. No stock was reserved.
+> order C2 SKU-200:8
+Order 2 created for C2 as backordered: SKU-200 short by 3 (need 8, available 5). No stock was reserved. Run confirm 2 once the stock is in.
+> stock SKU-200 3
+Stock added successfully.
+Available quantity: 8
+On hand: 8, reserved: 0
+Backordered orders that can now be filled (oldest first): #2. Run confirm <orderId> to reserve their stock.
+> confirm 2
+Order 2 confirmed and pending. Reserved: SKU-200 x8
 > order C3 SKU-100:x
 Error: 'SKU-100:x' needs a whole-number quantity greater than 0
 > quit

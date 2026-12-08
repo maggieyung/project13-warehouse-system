@@ -63,6 +63,12 @@ bool readText(const json& body, const char* field, std::string& value, std::stri
     }
     if (it->is_string()) {
         value = it->get<std::string>();
+        // JSON allows "\u0000"; nothing a person types contains it, and the database would
+        // cut the text short at that point.
+        if (value.find('\0') != std::string::npos) {
+            error = std::string("Error: '") + field + "' must not contain a NUL character.";
+            return false;
+        }
         return true;
     }
     if (it->is_number()) {
@@ -452,12 +458,17 @@ ApiResponse WebApi::changeOrder(WarehouseState& state, const std::string& id,
         action != "cancel") {
         return reply(404, false, "Not found.");
     }
-    // Whether it worked is whether the order's status changed.
+    // The id must be a plain number: the command line is split on whitespace, so "1 " or
+    // "1 2" would otherwise still reach the command as order 1.
     int number = 0;
-    const Order* order = parsePositiveInt(id, number) ? state.book.findOrder(number) : nullptr;
+    if (!parsePositiveInt(id, number)) {
+        return badRequest("Error: order id must be a positive integer");
+    }
+    // Whether it worked is whether the order's status changed.
+    const Order* order = state.book.findOrder(number);
     const OrderStatus before = order != nullptr ? order->status() : OrderStatus::Pending;
 
-    const std::string message = run(state, action + " " + id);
+    const std::string message = run(state, action + " " + std::to_string(number));
     const bool ok = order != nullptr && order->status() != before;
 
     ApiResponse response = reply(statusFor(ok, message), ok, message);

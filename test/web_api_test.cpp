@@ -232,12 +232,17 @@ TEST_F(WebApiTest, CreateProductThenStockAndOrderIt)
     EXPECT_EQ(product->getLocation(), "A-01");
     EXPECT_DOUBLE_EQ(product->getUnitPrice(), 4.5);
 
-    // Exactly like the console: a new product has no stock entry until `stock` adds one.
-    EXPECT_EQ(message(order("C1", json::array({{{"sku", "WID-1"}, {"quantity", 1}}}))),
-              "Rejected: unknown SKU WID-1. No stock was reserved.");
+    // A new product has no stock yet, so an order for it is backordered (not rejected).
+    ApiResponse early = order("C1", json::array({{{"sku", "WID-1"}, {"quantity", 1}}}));
+    EXPECT_EQ(early.status, 201);
+    EXPECT_EQ(message(early), "Order 1 created for C1 as backordered: WID-1 short by 1 (need 1, "
+                              "available 0). No stock was reserved. Run confirm 1 once the "
+                              "stock is in.");
 
     post("/api/stock", {{"sku", "WID-1"}, {"quantity", 2}, {"mode", "add"}});
-    EXPECT_EQ(order("C1", json::array({{{"sku", "WID-1"}, {"quantity", 2}}})).status, 201);
+    EXPECT_EQ(post("/api/orders/1/confirm", json::object()).status, 200);
+    EXPECT_EQ(order("C2", json::array({{{"sku", "WID-1"}, {"quantity", 1}}})).status, 201);
+    EXPECT_EQ(state.stock.reserved("WID-1"), 2);
 }
 
 TEST_F(WebApiTest, CreateProductRejectsBadInput)
@@ -313,6 +318,36 @@ TEST_F(WebApiTest, ReportsReturnTheConsoleText)
               "Backordered orders: 0\nOther orders: 0");
     // An unknown type gets the report command's own list of reports.
     EXPECT_EQ(get("/api/reports/nope").body["text"].get<std::string>().rfind("Available reports:", 0), 0u);
+}
+
+// "/api/orders/1%20/cancel" arrives as the id "1 ". It must not reach the command, which
+// would split off the space and cancel order 1.
+TEST_F(WebApiTest, MalformedOrderIdsChangeNothing)
+{
+    order("C1", json::array({{{"sku", "SKU-100"}, {"quantity", 3}}}));
+    for (const std::string id : {"1 ", " 1", "1 2", "1x", "0", "-1"}) {
+        ApiResponse response = post("/api/orders/" + id + "/cancel", json::object());
+        EXPECT_EQ(response.status, 400) << "'" << id << "'";
+        EXPECT_FALSE(response.changed) << "'" << id << "'";
+    }
+    EXPECT_EQ(state.book.findOrder(1)->status(), OrderStatus::Pending);
+    EXPECT_EQ(state.stock.reserved("SKU-100"), 3);
+}
+
+// A NUL character in JSON text would be cut off by the database, so "SKU-100\0x" could
+// overwrite SKU-100. It is refused before any command runs.
+TEST_F(WebApiTest, TextWithANulCharacterIsRefused)
+{
+    json product = {{"sku", std::string("SKU-100\0alias", 13)}, {"name", "Fake"},
+                    {"unitPrice", 1}, {"reorderThreshold", 0}};
+    ApiResponse response = post("/api/products", product);
+    EXPECT_EQ(response.status, 400);
+    EXPECT_FALSE(response.changed);
+    EXPECT_EQ(message(response), "Error: 'sku' must not contain a NUL character.");
+    EXPECT_EQ(state.catalog.getAllProducts().size(), 2u);
+
+    EXPECT_EQ(post("/api/command", {{"line", std::string("stock SKU-100\0 1", 17)}}).status,
+              400);
 }
 
 TEST_F(WebApiTest, ConsoleRunsCommandsButNotInteractiveOnes)
