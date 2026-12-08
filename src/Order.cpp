@@ -19,6 +19,20 @@ std::string toString(OrderStatus status)
     return "unknown";
 }
 
+bool parseOrderStatus(const std::string& text, OrderStatus& status)
+{
+    static const OrderStatus kAll[] = {OrderStatus::Pending, OrderStatus::Fulfilled,
+                                       OrderStatus::Shipped, OrderStatus::Delivered,
+                                       OrderStatus::Cancelled};
+    for (OrderStatus candidate : kAll) {
+        if (toString(candidate) == text) {
+            status = candidate;
+            return true;
+        }
+    }
+    return false;
+}
+
 bool canTransition(OrderStatus from, OrderStatus to)
 {
     struct Transition {
@@ -39,8 +53,8 @@ bool canTransition(OrderStatus from, OrderStatus to)
     return false;
 }
 
-Order::Order(int id, std::string customerId, std::vector<OrderLine> lines)
-    : id_(id), customerId_(std::move(customerId)), lines_(std::move(lines))
+Order::Order(int id, std::string customerId, std::vector<OrderLine> lines, OrderStatus status)
+    : id_(id), customerId_(std::move(customerId)), lines_(std::move(lines)), status_(status)
 {
 }
 

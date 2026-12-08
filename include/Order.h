@@ -22,12 +22,17 @@ enum class OrderStatus {
 
 std::string toString(OrderStatus status);
 
+// Reverse of toString. Returns false and leaves `status` unchanged for unknown text.
+bool parseOrderStatus(const std::string& text, OrderStatus& status);
+
 // True when an order in status `from` may move to status `to`.
 bool canTransition(OrderStatus from, OrderStatus to);
 
 class Order {
 public:
-    Order(int id, std::string customerId, std::vector<OrderLine> lines);
+    // `status` is only set to something other than Pending when restoring a saved order.
+    Order(int id, std::string customerId, std::vector<OrderLine> lines,
+          OrderStatus status = OrderStatus::Pending);
 
     int id() const;
     const std::string& customerId() const;

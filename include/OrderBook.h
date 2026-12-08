@@ -62,6 +62,12 @@ public:
 
     std::size_t size() const;
 
+    // Puts back an order loaded from the database, exactly as saved: no stock is reserved
+    // (the saved stock already reflects it). Later orders get ids after the highest restored id.
+    // Returns false and changes nothing if `id` is not positive or is already used.
+    bool restoreOrder(int id, const std::string& customerId, const std::vector<OrderLine>& lines,
+                      OrderStatus status);
+
 private:
     Order* findMutableOrder(int id);
     StatusChangeResult changeStatus(int id, OrderStatus next);

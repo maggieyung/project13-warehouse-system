@@ -1,0 +1,31 @@
+# Local PostgreSQL for the warehouse app. Works the same on macOS, Windows and Linux
+# with Docker Desktop (or Docker Engine):
+#
+#   docker compose up -d        start it (data survives restarts in the "pgdata" volume)
+#   docker compose down         stop it
+#   docker compose down -v      stop it and delete all data
+#
+# The default password is for local development only. To use another one, set
+# WAREHOUSE_DB_PASSWORD before `docker compose up` and use it in WAREHOUSE_DB_URL.
+#
+# Default connection string for the app and the tests:
+#   postgresql://warehouse:warehouse@localhost:5432/warehouse
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: warehouse
+      POSTGRES_PASSWORD: ${WAREHOUSE_DB_PASSWORD:-warehouse}
+      POSTGRES_DB: warehouse
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U warehouse -d warehouse"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  pgdata:

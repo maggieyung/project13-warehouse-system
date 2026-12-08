@@ -5,11 +5,80 @@ on:
   pull_request:
 
 jobs:
-  build-and-test:
+  # Linux: the full suite, including the PostgreSQL tests against a real server.
+  linux:
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          # Throwaway CI-only database; not a real credential.
+          POSTGRES_USER: warehouse
+          POSTGRES_PASSWORD: warehouse
+          POSTGRES_DB: warehouse
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U warehouse -d warehouse"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+
+    env:
+      WAREHOUSE_TEST_DB_URL: postgresql://warehouse:warehouse@localhost:5432/warehouse
 
     steps:
       - uses: actions/checkout@v5
+
+      - name: Install libpq
+        run: sudo apt-get update && sudo apt-get install -y libpq-dev
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --no-tests=error
+
+  # Windows: the same steps a teammate takes with the PostgreSQL installer. The runner
+  # image already has PostgreSQL installed (PGROOT); its server is started for the tests.
+  windows:
+    runs-on: windows-latest
+
+    env:
+      # The runner image's documented default login; not a real credential.
+      WAREHOUSE_TEST_DB_URL: postgresql://postgres:root@localhost:5432/postgres
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Start PostgreSQL
+        shell: pwsh
+        run: |
+          $service = Get-Service -Name postgresql*
+          Set-Service -InputObject $service -Status Running -StartupType Automatic
+
+      - name: Configure
+        run: cmake -S . -B build
+
+      - name: Build
+        run: cmake --build build --config Debug
+
+      - name: Test
+        run: ctest --test-dir build -C Debug --output-on-failure --no-tests=error
+
+  # macOS: the Homebrew libpq path. No server here, so the PostgreSQL tests skip.
+  macos:
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install libpq
+        run: brew install libpq
 
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug

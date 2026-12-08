@@ -152,6 +152,25 @@ StatusChangeResult OrderBook::cancelOrder(int id, StockMap& stock)
     return StatusChangeResult::Ok;
 }
 
+bool OrderBook::restoreOrder(int id, const std::string& customerId,
+                             const std::vector<OrderLine>& lines, OrderStatus status)
+{
+    if (id <= 0 || findOrder(id) != nullptr) {
+        return false;
+    }
+    auto order = std::make_unique<Order>(id, customerId, lines, status);
+    // Keep orders_ sorted by id so allOrders() stays oldest first.
+    auto position = orders_.begin();
+    while (position != orders_.end() && (*position)->id() < id) {
+        ++position;
+    }
+    orders_.insert(position, std::move(order));
+    if (id >= nextId_) {
+        nextId_ = id + 1;
+    }
+    return true;
+}
+
 std::size_t OrderBook::size() const
 {
     return orders_.size();
