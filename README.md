@@ -50,6 +50,7 @@ Commands:
 | `cancel <orderId>` | Pending → cancelled, and give the reserved stock back |
 | `status <orderId>` | Show the order's customer, status, and lines |
 | `stock <SKU> <quantity>` | Add inventory to an active product |
+| `remove <SKU> <quantity>` | Remove damaged or discarded inventory from an active product |
 | `product ...` | Product management (see below) |
 | `report ...` | Operational reports (see below) |
 | `quit` | Exit |
@@ -164,7 +165,7 @@ ctest --test-dir build -R ReportService --output-on-failure
 ## Current scope and known gaps
 
 - In-memory only: orders and stock are lost when the app exits (no persistence yet).
-- Sample products and stock are hard-coded in `src/main.cpp` (SKU-100 x10, SKU-200 x5). `stock` adds inventory; `Inventory::removeStock` exists but has no console command yet (#5).
+- Sample products and stock are hard-coded in `src/main.cpp` (SKU-100 x10, SKU-200 x5). The `stock` and `remove` commands allow employees to manually increase and decrease available inventory (#5).
 - Inventory only tracks the available quantity. Reserved stock is subtracted when an order is created and is not tracked separately.
 - No Customer class: a customer id is any word (#15, not planned yet).
 - Reports only label `pending` and `fulfilled`; shipped, delivered, and cancelled orders show as "Other".
